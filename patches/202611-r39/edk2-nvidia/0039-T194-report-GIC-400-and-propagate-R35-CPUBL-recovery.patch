@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:17:54 -0500
+Subject: [PATCH] T194: report GIC-400 and propagate R35 CPUBL recovery boot
+ mode
+
+
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c b/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
+index 63c34a15..43ab42fe 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
+@@ -687,7 +687,7 @@ SocGetPlatformResourceInformation (
+   PlatformResourceInfo->RcmBlobInfo.Base = CpuBootloaderParams->CarveoutInfo[CARVEOUT_RCM_BLOB].Base;
+   PlatformResourceInfo->RcmBlobInfo.Size = CpuBootloaderParams->CarveoutInfo[CARVEOUT_RCM_BLOB].Size;
+ 
+-  PlatformResourceInfo->BootType = TegrablBootColdBoot;
++  PlatformResourceInfo->BootType = CpuBootloaderParams->BootType;
+ 
+   return EFI_SUCCESS;
+ }
+@@ -800,6 +800,18 @@ SocUpdatePlatformResourceInformation (
+   return EFI_SUCCESS;
+ }
+ 
++BOOLEAN
++EFIAPI
++GetGicInfo (
++  OUT TEGRA_GIC_INFO  *GicInfo
++  )
++{
++  GicInfo->GicCompatString = "arm,gic-400";
++  GicInfo->ItsCompatString = "";
++  GicInfo->Version         = 2;
++  return TRUE;
++}
++
+ EFI_STATUS
+ EFIAPI
+ SocSupportsSoftwareCoreDisable (

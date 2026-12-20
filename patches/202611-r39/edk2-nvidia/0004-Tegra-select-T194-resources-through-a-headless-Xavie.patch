@@ -1,0 +1,181 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 23:47:01 -0500
+Subject: [PATCH] Tegra: select T194 resources through a headless Xavier
+ general target
+
+Use the Jetson R35 platform and FMP GUIDs with R36 Xavier GIC and BR-BCT settings. Leave T23x unchanged. This is a development target, not a flashable release.
+
+diff --git a/Platform/NVIDIA/KconfigIncludes/SocT194.conf b/Platform/NVIDIA/KconfigIncludes/SocT194.conf
+new file mode 100644
+index 00000000..d72fffed
+--- /dev/null
++++ b/Platform/NVIDIA/KconfigIncludes/SocT194.conf
+@@ -0,0 +1,9 @@
++# SPDX-License-Identifier: BSD-2-Clause-Patent
++
++config SOC_T194
++  bool "T194 (Xavier)"
++  imply SOC_GENERAL
++  imply SUPPORTS_DESIGNWARE_PCIE
++  imply SUPPORTS_EMMC
++  imply SUPPORTS_TCU_DEBUG_SERIAL_PORT
++  imply DEFAULT_DEBUG_SERIAL_PORT_TCU
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index 7917a3a6..5dc040dd 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -57,6 +57,9 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+ 
+ [SkuIds]
+   0|DEFAULT
++!ifdef CONFIG_SOC_T194
++  1|T194
++!endif
+ !ifdef CONFIG_SOC_T23X
+   2|T234
+   3|T234SLT|T234
+@@ -255,6 +258,10 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+   ReportStatusCodeLib|MdeModulePkg/Library/DxeReportStatusCodeLib/DxeReportStatusCodeLib.inf
+ 
+   TegraPlatformInfoLib|Silicon/NVIDIA/Library/TegraPlatformInfoLib/TegraPlatformInfoLib.inf
++!ifdef CONFIG_SOC_T194
++  PlatformResourceLib|Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf
++  NvgLib|Silicon/NVIDIA/Library/NvgLib/NvgLib.inf
++!endif
+ !ifdef CONFIG_SOC_T23X
+   PlatformResourceLib|Silicon/NVIDIA/Library/PlatformResourceLib/T23xPlatformResourceLib.inf
+ !endif
+@@ -1410,6 +1417,19 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+   !endif
+ !endif
+ 
++!ifdef CONFIG_SOC_T194
++[PcdsDynamicDefault.common.T194]
++  gArmTokenSpaceGuid.PcdGicDistributorBase|0x03881000
++  gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase|0x03882000
++  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemTableId|'TEGRA194'
++  gArmTokenSpaceGuid.PcdSystemMemoryBase|0X80000000
++  gNVIDIATokenSpaceGuid.PcdSdhciCoherentDMADisable|TRUE
++  gNVIDIATokenSpaceGuid.PcdBPMPPCIeControllerEnable|TRUE
++  gNVIDIATokenSpaceGuid.PcdBrBctLogicalSlotSize|0x4000
++  gNVIDIATokenSpaceGuid.PcdBrBctDataSize|0x1000
++  gNVIDIATokenSpaceGuid.PcdFloorsweepCpusByDtbNop|TRUE
++!endif
++
+ !ifdef CONFIG_SOC_T23X
+ [PcdsDynamicDefault.common.T234]
+   gArmTokenSpaceGuid.PcdGicDistributorBase|0X0F400000
+@@ -2342,6 +2362,9 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+   #
+   # SE RNG
+   #
++!ifdef CONFIG_SOC_T194
++  Silicon/NVIDIA/Tegra/T194/Drivers/SeRngDxe/SeRngDxe.inf
++!endif
+ !ifdef CONFIG_SOC_T23X
+   Silicon/NVIDIA/Tegra/T234/Drivers/SeRngDxe/SeRngDxe.inf
+ !endif
+diff --git a/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc b/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc
+index 3d1aec8b..4415807c 100644
+--- a/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc
++++ b/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc
+@@ -428,6 +428,9 @@ FvNameGuid         = $(PLATFORM_GUID)
+   #
+   # SE RNG
+   #
++!ifdef CONFIG_SOC_T194
++  INF Silicon/NVIDIA/Tegra/T194/Drivers/SeRngDxe/SeRngDxe.inf
++!endif
+ !ifdef CONFIG_SOC_T23X
+   INF Silicon/NVIDIA/Tegra/T234/Drivers/SeRngDxe/SeRngDxe.inf
+ !endif
+diff --git a/Platform/NVIDIA/Tegra/DefConfigs/t194_general.defconfig b/Platform/NVIDIA/Tegra/DefConfigs/t194_general.defconfig
+new file mode 100644
+index 00000000..5649caa5
+--- /dev/null
++++ b/Platform/NVIDIA/Tegra/DefConfigs/t194_general.defconfig
+@@ -0,0 +1,9 @@
++# SPDX-License-Identifier: BSD-2-Clause-Patent
++CONFIG_SOC_T194=y
++CONFIG_BUILD_GENERAL=y
++CONFIG_PLATFORM_GUID="b175f7b7-0cb0-446e-b338-0e0d0f688de8"
++CONFIG_FMP_SYSTEM_IMAGE_TYPE_ID="be3f5d68-7654-4ed2-838c-2a2faf901a78"
++CONFIG_SECURITY_MM_OPTEE=y
++CONFIG_SECURITY_TPM_NONE=y
++# CONFIG_NVIDIA_DISPLAY is not set
++# CONFIG_ACPI is not set
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf b/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf
+new file mode 100644
+index 00000000..87bebca6
+--- /dev/null
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf
+@@ -0,0 +1,52 @@
++#
++#  SPDX-FileCopyrightText: Copyright (c) 2018-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++#
++#  SPDX-License-Identifier: BSD-2-Clause-Patent
++#
++
++[Defines]
++  INF_VERSION                    = 0x00010005
++  BASE_NAME                      = PlatformResourceLib
++  FILE_GUID                      = ef64c12c-d4fe-4928-91f3-cbd89715854d
++  MODULE_TYPE                    = BASE
++  VERSION_STRING                 = 1.0
++  LIBRARY_CLASS                  = PlatformResourceLib
++
++[Packages]
++  ArmPkg/ArmPkg.dec
++  EmbeddedPkg/EmbeddedPkg.dec
++  MdePkg/MdePkg.dec
++  NetworkPkg/NetworkPkg.dec
++  CryptoPkg/CryptoPkg.dec
++  SecurityPkg/SecurityPkg.dec
++  Silicon/NVIDIA/NVIDIA.dec
++
++[LibraryClasses]
++  TegraPlatformInfoLib
++  BaseMemoryLib
++  GoldenRegisterLib
++  HobLib
++  NvgLib
++  BaseLib
++
++[Sources.common]
++  PlatformResourceConfig.c
++  PlatformResourceLib.c
++  T194ResourceConfig.c
++  CommonResourceConfig.c
++
++[Guids]
++  gArmMpCoreInfoGuid
++  gNVIDIAPlatformResourceDataGuid
++
++[FixedPcd]
++  gNVIDIATokenSpaceGuid.PcdTegraCombinedUartTxMailbox
++  gNVIDIATokenSpaceGuid.PcdTegraMceAriApertureBaseAddress
++  gNVIDIATokenSpaceGuid.PcdExposeCcplexInterworldShmem
++  gNVIDIATokenSpaceGuid.PcdUefiCarveoutOsReclaimable
++  gNVIDIATokenSpaceGuid.PcdBootROMRegisterBaseAddressT194
++  gNVIDIATokenSpaceGuid.PcdBootLoaderRegisterBaseAddressT194
++  gNVIDIATokenSpaceGuid.PcdRootfsRegisterBaseAddressT194
++  gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel
++  gNVIDIATokenSpaceGuid.PcdCapsulePartitionEnabled
++  gNVIDIATokenSpaceGuid.PcdCapsulePartitionSize
+diff --git a/Silicon/NVIDIA/NVIDIA.dec b/Silicon/NVIDIA/NVIDIA.dec
+index f1b21346..8fd2d372 100644
+--- a/Silicon/NVIDIA/NVIDIA.dec
++++ b/Silicon/NVIDIA/NVIDIA.dec
+@@ -404,6 +404,11 @@
+ # Expose the UEFI carveout to the OS as reclaimable memory (BootServicesData) instead of reserved
+   gNVIDIATokenSpaceGuid.PcdUefiCarveoutOsReclaimable|FALSE|BOOLEAN|0x0001006c
+ 
++# Tegra boot chain and rootfs scratch registers on Xavier
++  gNVIDIATokenSpaceGuid.PcdBootROMRegisterBaseAddressT194|0x0C390568|UINT64|0x00000065
++  gNVIDIATokenSpaceGuid.PcdBootLoaderRegisterBaseAddressT194|0x0C390418|UINT64|0x00000194
++  gNVIDIATokenSpaceGuid.PcdRootfsRegisterBaseAddressT194|0x0C39041C|UINT64|0x00000069
++
+ # Tegra Boot Chain Selection Register Address T234
+   gNVIDIATokenSpaceGuid.PcdBootChainRegisterBaseAddressT234|0x0C3903CC|UINT64|0x0000003E
+ 

@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:15:31 -0500
+Subject: [PATCH] BootChainInfoLib: share R39 suffix handling with unsuffixed
+ Xavier slot A
+
+
+diff --git a/Silicon/NVIDIA/Library/BootChainInfoLib/BootChainInfoLib.c b/Silicon/NVIDIA/Library/BootChainInfoLib/BootChainInfoLib.c
+index 8c727e3c..3e1fd0cf 100644
+--- a/Silicon/NVIDIA/Library/BootChainInfoLib/BootChainInfoLib.c
++++ b/Silicon/NVIDIA/Library/BootChainInfoLib/BootChainInfoLib.c
+@@ -58,8 +58,11 @@ GetBootChainPartitionName (
+              );
+   }
+ 
+-  if (PcdGetBool (PcdPartitionNamesHaveSuffixes)) {
+-    Identifier = SuffixPartitionNameId[BootChain];
++  ChipID = TegraGetChipID ();
++  if ((ChipID == T194_CHIP_ID) || PcdGetBool (PcdPartitionNamesHaveSuffixes)) {
++    // Xavier shares one GPT. Slot A has no suffix; slot B uses "_b".
++    Identifier = ((ChipID == T194_CHIP_ID) && (BootChain == BOOT_CHAIN_A)) ?
++                 L"" : SuffixPartitionNameId[BootChain];
+     UnicodeSPrint (
+       BootChainPartitionName,
+       sizeof (CHAR16) * MAX_PARTITION_NAME_LEN,
+@@ -71,7 +74,6 @@ GetBootChainPartitionName (
+     return EFI_SUCCESS;
+   }
+ 
+-  ChipID = TegraGetChipID ();
+   switch (ChipID) {
+     case T234_CHIP_ID:
+     case T264_CHIP_ID:

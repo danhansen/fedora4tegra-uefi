@@ -1,0 +1,13 @@
+--- a/p2972-0000.conf.common
++++ b/p2972-0000.conf.common
+@@ -207,8 +207,8 @@
+ RCM_FLASHER="bootloader/uefi_jetson.bin";
+ BOOTLOADER="bootloader/nvtboot_cpu_t194.bin";
+ INITRD="bootloader/l4t_initrd.img";
+-TBCFILE="bootloader/nvdisp-init.bin";
+-UEFIFILE="bootloader/uefi_jetson.bin";
++TBCFILE="bootloader/uefi_jetson.bin";
++UEFIFILE="";
+ BPFFILE="bootloader/bpmp-2_t194.bin";
+ TOSFILE="bootloader/tos_t194.img";
+ EKSFILE="bootloader/eks_t194.img";

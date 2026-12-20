@@ -1,0 +1,286 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:11:26 -0500
+Subject: [PATCH] DeviceDiscovery: roll back clocks and gate votes on failed
+ threaded bindings
+
+
+diff --git a/Silicon/NVIDIA/Include/Library/DeviceDiscoveryLib.h b/Silicon/NVIDIA/Include/Library/DeviceDiscoveryLib.h
+index 005d9ae7..64cc31ec 100644
+--- a/Silicon/NVIDIA/Include/Library/DeviceDiscoveryLib.h
++++ b/Silicon/NVIDIA/Include/Library/DeviceDiscoveryLib.h
+@@ -12,6 +12,25 @@
+ 
+ #include <Uefi/UefiBaseType.h>
+ #include <Protocol/NonDiscoverableDevice.h>
++#include <Protocol/ClockNodeProtocol.h>
++#include <Protocol/ArmScmiClock2Protocol.h>
++
++// EnabledIds must have room for This->Clocks entries. On error the
++// count includes exactly the successful transitions before the failure.
++EFI_STATUS
++DeviceDiscoveryEnableClocks (
++  IN NVIDIA_CLOCK_NODE_PROTOCOL  *This,
++  OUT UINT32                     *EnabledIds OPTIONAL,
++  OUT UINTN                      *EnabledCount
++  );
++
++// Release the recorded leaf clocks in reverse order, not their shared parents.
++VOID
++DeviceDiscoveryRollbackClocks (
++  IN SCMI_CLOCK2_PROTOCOL  *ClockProtocol,
++  IN CONST UINT32          *EnabledIds,
++  IN UINTN                 EnabledCount
++  );
+ 
+ /**
+   Structure to store device tree node info.
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+index 633e280a..3271fbba 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+@@ -286,6 +286,32 @@ DeviceDiscoveryThreadMicroSecondDelay (
+   return MicroSeconds;
+ }
+ 
++// A failed threaded binding will no longer receive the discovery exit
++// event. Undo its transitions, not clocks already on at probe time.
++STATIC
++VOID
++RollbackDiscoveryResources (
++  IN NVIDIA_DEVICE_DISCOVERY_CONTEXT  *Context
++  )
++{
++  EFI_STATUS                       Status;
++  NVIDIA_POWER_GATE_NODE_PROTOCOL  *Pg;
++
++  if (!gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
++    return;
++  }
++
++  DeviceDiscoveryRollbackClocks (gScmiClockProtocol, Context->EnabledIds, Context->EnabledCount);
++  Context->EnabledCount = 0;
++  Pg = Context->PowerGates;
++  while (Context->GateVotes != 0) {
++    Status = Pg->Assert (Pg, Pg->PowerGateId[--Context->GateVotes]);
++    if (EFI_ERROR (Status)) {
++      DEBUG ((DEBUG_ERROR, "%a: power gate rollback failed: %r\n", __FUNCTION__, Status));
++    }
++  }
++}
++
+ // Called on the initial stack or after a deferred driver start fails.
+ // Keep the context alive if another agent still has the protocol open.
+ STATIC
+@@ -305,6 +331,7 @@ ReleaseFailedBinding (
+         gBS->CloseEvent (Context->OnExitBootServicesEvent);
+       }
+ 
++      RollbackDiscoveryResources (Context);
+       FreePool (Context);
+     }
+   }
+@@ -520,6 +547,23 @@ DeviceDiscoveryStart (
+     goto ErrorExit;
+   }
+ 
++  if (gDeviceDiscoverDriverConfig.AutoEnableClocks) {
++    Status = gBS->HandleProtocol (Controller, &gNVIDIAClockNodeProtocolGuid, (VOID **)&ClockProtocol);
++    if (EFI_ERROR (Status)) {
++      goto ErrorExit;
++    }
++  }
++
++  DeviceDiscoveryContext = AllocateZeroPool (
++                             sizeof (*DeviceDiscoveryContext) +
++                             ((gDeviceDiscoverDriverConfig.ThreadedDeviceStart && (ClockProtocol != NULL)) ?
++                              ClockProtocol->Clocks * sizeof (UINT32) : 0)
++                             );
++  if (DeviceDiscoveryContext == NULL) {
++    Status = EFI_OUT_OF_RESOURCES;
++    goto ErrorExit;
++  }
++
+   if (gDeviceDiscoverDriverConfig.AutoDeassertPg) {
+     Status = gBS->HandleProtocol (Controller, &gNVIDIAPowerGateNodeProtocolGuid, (VOID **)&PgProtocol);
+     if (EFI_ERROR (Status)) {
+@@ -527,25 +571,30 @@ DeviceDiscoveryStart (
+       goto ErrorExit;
+     }
+ 
++    DeviceDiscoveryContext->PowerGates = PgProtocol;
+     for (Index = 0; Index < PgProtocol->NumberOfPowerGates; Index++) {
+       Status = PgProtocol->Deassert (PgProtocol, PgProtocol->PowerGateId[Index]);
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "%a, failed to deassert Pg %x: %r\r\n", __FUNCTION__, PgProtocol->PowerGateId[Index], Status));
+         goto ErrorExit;
+       }
++
++      DeviceDiscoveryContext->GateVotes++;
+     }
+   }
+ 
+-  if (gDeviceDiscoverDriverConfig.AutoEnableClocks) {
+-    Status = gBS->HandleProtocol (Controller, &gNVIDIAClockNodeProtocolGuid, (VOID **)&ClockProtocol);
+-    if (EFI_ERROR (Status)) {
+-      DEBUG ((DEBUG_ERROR, "%a, no clock node protocol\r\n", __FUNCTION__));
+-      goto ErrorExit;
++  if (ClockProtocol != NULL) {
++    if (gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
++      Status = DeviceDiscoveryEnableClocks (
++                 ClockProtocol,
++                 DeviceDiscoveryContext->EnabledIds,
++                 &DeviceDiscoveryContext->EnabledCount
++                 );
++    } else {
++      Status = ClockProtocol->EnableAll (ClockProtocol);
+     }
+ 
+-    Status = ClockProtocol->EnableAll (ClockProtocol);
+     if (EFI_ERROR (Status)) {
+-      DEBUG ((DEBUG_ERROR, "%a, failed to enable clocks %r\r\n", __FUNCTION__, Status));
+       goto ErrorExit;
+     }
+   }
+@@ -576,22 +625,6 @@ DeviceDiscoveryStart (
+     }
+   }
+ 
+-  Status = gBS->AllocatePool (
+-                  EfiBootServicesData,
+-                  sizeof (NVIDIA_DEVICE_DISCOVERY_CONTEXT),
+-                  (VOID **)&DeviceDiscoveryContext
+-                  );
+-  if (EFI_ERROR (Status)) {
+-    DEBUG ((DEBUG_ERROR, "%a, driver returned %r to allocate context\r\n", __FUNCTION__, Status));
+-    goto ErrorExit;
+-  }
+-
+-  gBS->SetMem (
+-         DeviceDiscoveryContext,
+-         sizeof (NVIDIA_DEVICE_DISCOVERY_CONTEXT),
+-         0
+-         );
+-
+   if (!gDeviceDiscoverDriverConfig.SkipAutoDeinitControllerOnExitBootServices) {
+     Status = gBS->CreateEventEx (
+                     EVT_NOTIFY_SIGNAL,
+@@ -671,7 +704,8 @@ ErrorExit:
+         gBS->CloseEvent (DeviceDiscoveryContext->OnExitBootServicesEvent);
+       }
+ 
+-      gBS->FreePool (DeviceDiscoveryContext);
++      RollbackDiscoveryResources (DeviceDiscoveryContext);
++      FreePool (DeviceDiscoveryContext);
+     }
+ 
+     gBS->CloseProtocol (
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLibPrivate.h b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLibPrivate.h
+index 05cb2dba..cd625e68 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLibPrivate.h
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLibPrivate.h
+@@ -14,6 +14,7 @@
+ #include <PiDxe.h>
+ #include <Protocol/ArmScmiClock2Protocol.h>
+ #include <Protocol/ClockParents.h>
++#include <Protocol/PowerGateNodeProtocol.h>
+ 
+ extern SCMI_CLOCK2_PROTOCOL           *gScmiClockProtocol;
+ extern NVIDIA_CLOCK_PARENTS_PROTOCOL  *gClockParentsProtocol;
+@@ -21,7 +22,11 @@ extern NVIDIA_CLOCK_PARENTS_PROTOCOL  *gClockParentsProtocol;
+ #define THREAD_STACK_SIZE  SIZE_64KB
+ 
+ typedef struct {
+-  EFI_EVENT    OnExitBootServicesEvent;
++  EFI_EVENT                        OnExitBootServicesEvent;
++  NVIDIA_POWER_GATE_NODE_PROTOCOL  *PowerGates;
++  UINTN                            GateVotes;
++  UINTN                            EnabledCount;
++  UINT32                           EnabledIds[];
+ } NVIDIA_DEVICE_DISCOVERY_CONTEXT;
+ 
+ typedef struct {
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
+index 62a9423f..546ecd51 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
+@@ -991,7 +991,10 @@ GetResetNodeProtocol (
+ }
+ 
+ /**
+-  This function allows for simple enablement of all clock nodes.
++  Enable clock nodes in DT reverse order, recording only new leaf enables.
++
++  @param[out]    EnabledIds          Optional caller storage for This->Clocks IDs.
++  @param[out]    EnabledCount        Completed enables, including on error.
+ 
+   @param[in]     This                The instance of the NVIDIA_CLOCK_NODE_PROTOCOL.
+ 
+@@ -1000,8 +1003,10 @@ GetResetNodeProtocol (
+   @return EFI_DEVICE_ERROR           Failed to enable all clocks
+ **/
+ EFI_STATUS
+-EnableAllClockNodes (
+-  IN  NVIDIA_CLOCK_NODE_PROTOCOL  *This
++DeviceDiscoveryEnableClocks (
++  IN NVIDIA_CLOCK_NODE_PROTOCOL  *This,
++  OUT UINT32                     *EnabledIds OPTIONAL,
++  OUT UINTN                      *EnabledCount
+   )
+ {
+   SCMI_CLOCK2_PROTOCOL  *ClockProtocol = NULL;
+@@ -1011,6 +1016,7 @@ EnableAllClockNodes (
+   BOOLEAN               ClockStatus;
+   CHAR8                 ClockName[SCMI_MAX_STR_LEN];
+ 
++  *EnabledCount = 0;
+   if (This->Clocks == 0) {
+     return EFI_SUCCESS;
+   }
+@@ -1032,12 +1038,46 @@ EnableAllClockNodes (
+       if (EFI_ERROR (Status)) {
+         return EFI_DEVICE_ERROR;
+       }
++
++      if (EnabledIds != NULL) {
++        EnabledIds[*EnabledCount] = ClockId;
++      }
++
++      (*EnabledCount)++;
+     }
+   }
+ 
+   return EFI_SUCCESS;
+ }
+ 
++VOID
++DeviceDiscoveryRollbackClocks (
++  IN SCMI_CLOCK2_PROTOCOL  *ClockProtocol,
++  IN CONST UINT32          *EnabledIds,
++  IN UINTN                 EnabledCount
++  )
++{
++  EFI_STATUS  Status;
++
++  while (EnabledCount != 0) {
++    EnabledCount--;
++    Status = ClockProtocol->Enable (ClockProtocol, EnabledIds[EnabledCount], FALSE);
++    if (EFI_ERROR (Status)) {
++      DEBUG ((DEBUG_ERROR, "%a: clock %u rollback failed: %r\n", __FUNCTION__, EnabledIds[EnabledCount], Status));
++    }
++  }
++}
++
++EFI_STATUS
++EnableAllClockNodes (
++  IN NVIDIA_CLOCK_NODE_PROTOCOL  *This
++  )
++{
++  UINTN  Count;
++
++  return DeviceDiscoveryEnableClocks (This, NULL, &Count);
++}
++
+ /**
+   This function allows for simple disablement of all clock nodes.
+ 

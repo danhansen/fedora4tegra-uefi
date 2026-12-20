@@ -1,0 +1,18 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:06:47 -0500
+Subject: [PATCH] T194: register the security engine discovery GUID
+
+
+diff --git a/Silicon/NVIDIA/NVIDIA.dec b/Silicon/NVIDIA/NVIDIA.dec
+index eef20893..b6251e32 100644
+--- a/Silicon/NVIDIA/NVIDIA.dec
++++ b/Silicon/NVIDIA/NVIDIA.dec
+@@ -32,6 +32,7 @@
+   Test/Mock/Include
+ 
+ [Guids.common]
++  gNVIDIANonDiscoverableT194SeDeviceGuid = { 0xd686d1c3, 0x8b05, 0x4eb8, { 0x98, 0x61, 0x69, 0x09, 0x0c, 0xd8, 0x06, 0xfa } }
+   gNVIDIATokenSpaceGuid                  = { 0xed3374ef, 0x767b, 0x42fa, { 0xaf, 0x70, 0xdb, 0x52, 0x0a, 0x39, 0x28, 0x22 } }
+   #Guid for public variables
+   gNVIDIAPublicVariableGuid              = { 0x781e084c, 0xa330, 0x417c, { 0xb6, 0x78, 0x38, 0xe6, 0x96, 0x38, 0x0c, 0xb9 } }

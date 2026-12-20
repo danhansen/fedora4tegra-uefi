@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 20:35:28 -0500
+Subject: [PATCH] MdeModulePkg/PciBusDxe: reject invalid header after CRS retry
+
+Do not report a device as present if it disappears during the wait, the header read fails, or the full read returns an absent or still-busy vendor ID. Leave non-CRS enumeration untouched.
+
+(cherry picked from commit bb925436fd55626a8f9f4cd674b81fb11f143979)
+
+diff --git a/MdeModulePkg/Bus/Pci/PciBusDxe/PciEnumeratorSupport.c b/MdeModulePkg/Bus/Pci/PciBusDxe/PciEnumeratorSupport.c
+index 893045b0..89af7e92 100644
+--- a/MdeModulePkg/Bus/Pci/PciBusDxe/PciEnumeratorSupport.c
++++ b/MdeModulePkg/Bus/Pci/PciBusDxe/PciEnumeratorSupport.c
+@@ -181,8 +181,12 @@ PciDevicePresent (
+     }
+ 
+     //
+-    // Check if device is now ready (no longer returning CRS)
++    // The device may have disappeared while we waited for it.
+     //
++    if (Pci->Hdr.VendorId == PCI_VENDOR_ID_NONE) {
++      return EFI_NOT_FOUND;
++    }
++
+     if ((Pci->Hdr).VendorId != PCI_VENDOR_ID_CRS) {
+       //
+       // Valid device found - read the entire config header
+@@ -194,6 +198,11 @@ PciDevicePresent (
+                                       sizeof (PCI_TYPE00) / sizeof (UINT32),
+                                       Pci
+                                       );
++      if (EFI_ERROR (Status) || (Pci->Hdr.VendorId == PCI_VENDOR_ID_NONE) ||
++          (Pci->Hdr.VendorId == PCI_VENDOR_ID_CRS))
++      {
++        return EFI_NOT_FOUND;
++      }
+ 
+       DEBUG ((
+         DEBUG_INFO,

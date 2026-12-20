@@ -1,0 +1,19 @@
+Subject: [PATCH] tegra194 BCT: disable the 672 MiB video-protected region
+
+For headless Xavier NX without secure video playback. Apply to the
+separate NVIDIA R35.6.5 or R35.7.0 BSP, not the kernel tree. Effective
+only after generating and installing updated memory BCT firmware.
+Source guidance:
+https://forums.developer.nvidia.com/t/jp-5-0-2-missing-1gb-volatile-memory/229214?page=2
+
+--- a/bootloader/t186ref/BCT/tegra194-memcfg-sw-override.cfg
++++ b/bootloader/t186ref/BCT/tegra194-memcfg-sw-override.cfg
+@@ -12,7 +12,7 @@
+ # following fields are platform specific
+ McVideoProtectBom = 0x00000000;
+ McVideoProtectBomAdrHi = 0x00000000;
+-McVideoProtectSizeMb = 0x000002a0;
++McVideoProtectSizeMb = 0x00000000;
+ McVideoProtectGpuOverride0 = 0x00000001;
+ McVideoProtectGpuOverride1 = 0x00000000;
+ McVideoProtectWriteAccess = 0x00000001;

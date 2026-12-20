@@ -1,0 +1,21 @@
+From 062633eb1bdb86a64aad9c9ce8520aaeb7dd7e3e Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 20:35:28 -0500
+Subject: [PATCH] Jetson: wait up to one second for PCIe configuration
+ readiness
+
+T194 returns 0xffff0001 for CRS. Use the existing upstream 10 ms retry interval only on a CRS response, leaving absent and ready functions on the fast path.
+
+diff --git a/Platform/NVIDIA/Jetson/Jetson.dsc.inc b/Platform/NVIDIA/Jetson/Jetson.dsc.inc
+index f940bc6c9b523d6905925a8daee099f875fc1bca..fe927d4367e9bfbd221b8e81241f967997e132c2 100644
+--- a/Platform/NVIDIA/Jetson/Jetson.dsc.inc
++++ b/Platform/NVIDIA/Jetson/Jetson.dsc.inc
+@@ -139,6 +139,8 @@
+   gEmbeddedTokenSpaceGuid.PcdAndroidBootLoadFile2|TRUE
+ 
+ [PcdsFixedAtBuild]
++  # T194 reports CRS as 0xffff0001. Only wait for devices returning CRS.
++  gEfiMdeModulePkgTokenSpaceGuid.PcdPciCrsTimeoutSeconds|1
+   gNVIDIATokenSpaceGuid.PcdFramebufferBarIndex|1
+   gNVIDIATokenSpaceGuid.PcdL4TConfigurationSupport|TRUE
+   gNVIDIATokenSpaceGuid.PcdFtpmShmSize|4096

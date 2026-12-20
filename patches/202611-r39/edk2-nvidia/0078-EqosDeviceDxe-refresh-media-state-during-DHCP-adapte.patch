@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:32:56 -0500
+Subject: [PATCH] EqosDeviceDxe: refresh media state during DHCP adapter
+ polling
+
+On AGX Xavier persistent DHCP spent 20.021 s waiting for a cached link bit
+before the normal polling path could update it. Use the SNP media-only
+status path without acknowledging IRQs or collecting transmit buffers.
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosAdapterInfo.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosAdapterInfo.c
+index e0741ed5..86dfca37 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosAdapterInfo.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosAdapterInfo.c
+@@ -26,7 +26,7 @@ EqosAipGetInformation (
+   EFI_ADAPTER_INFO_MEDIA_STATE  *AdapterInfo;
+   SIMPLE_NETWORK_DRIVER         *Snp;
+ 
+-  if ((This == NULL) || (InformationBlock == NULL) ||
++  if ((This == NULL) || (InformationType == NULL) || (InformationBlock == NULL) ||
+       (InformationBlockSize == NULL))
+   {
+     return EFI_INVALID_PARAMETER;
+@@ -46,7 +46,12 @@ EqosAipGetInformation (
+ 
+   Snp = INSTANCE_FROM_AIP_THIS (This);
+ 
+-  if (Snp->SnpMode.MediaPresent) {
++  // DHCP can poll AIP at a TPL that prevents periodic MNP polling.
++  // Refresh the link without consuming interrupts or completed packets.
++  if ((Snp->SnpMode.State == EfiSimpleNetworkInitialized) &&
++      !EFI_ERROR (Snp->Snp.GetStatus (&Snp->Snp, NULL, NULL)) &&
++      Snp->SnpMode.MediaPresent)
++  {
+     AdapterInfo->MediaState = EFI_SUCCESS;
+   } else {
+     AdapterInfo->MediaState = EFI_NOT_READY;

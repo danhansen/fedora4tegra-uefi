@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:12:52 -0500
+Subject: [PATCH] EqosDeviceDxe: restore R36 Xavier address range and Micrel
+ timings
+
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index 69f20e62..e71f6e35 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -34,6 +34,7 @@
+ NVIDIA_COMPATIBILITY_MAPPING  gDeviceCompatibilityMap[] = {
+   { "nvidia,eqos",                &gDwEqosNetNonDiscoverableDeviceGuid },
+   { "nvidia,nvmgbe",              &gDwMgbeNetNonDiscoverableDeviceGuid },
++  { "nvidia,tegra194-eqos",       &gDwEqosNetT194NonDiscoverableDeviceGuid },
+   { "nvidia,*-eqos",              &gDwEqosNetNonDiscoverableDeviceGuid },
+   { "nvidia,*-mgbe",              &gDwMgbeNetNonDiscoverableDeviceGuid },
+   { "snps,dwc-qos-ethernet-4.10", &gDwEqosNetNonDiscoverableDeviceGuid },
+@@ -247,8 +248,9 @@ DeviceDiscoveryNotify (
+ 
+       ZeroMem (Snp, sizeof (SIMPLE_NETWORK_DRIVER));
+ 
+-      // 40-bit address
+-      Snp->MaxAddress = BIT41 - 1;
++      // T194 reserves bit 39.
++      Snp->MaxAddress = CompareGuid (Device->Type, &gDwEqosNetT194NonDiscoverableDeviceGuid) ?
++                        BIT39 - 1 : BIT41 - 1;
+ 
+       DevicePath = (SIMPLE_NETWORK_DEVICE_PATH *)AllocateCopyPool (sizeof (SIMPLE_NETWORK_DEVICE_PATH), &PathTemplate);
+       if (DevicePath == NULL) {
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.inf b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.inf
+index 480803d1..b2a8ced9 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.inf
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.inf
+@@ -98,6 +98,7 @@
+ 
+ [Guids]
+   gDwEqosNetNonDiscoverableDeviceGuid
++  gDwEqosNetT194NonDiscoverableDeviceGuid
+   gDwMgbeNetNonDiscoverableDeviceGuid
+   gNVIDIATokenSpaceGuid
+   gFdtTableGuid
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyMicrel.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyMicrel.c
+index cde77308..3f178a8d 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyMicrel.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyMicrel.c
+@@ -185,6 +185,8 @@ PhyMicrelGetRGMIITimings (
+ 
+   if (ChipID == T234_CHIP_ID) {
+     CopyMem (Timings, &TimingsKSZ9031Orin, sizeof (MICREL_TIMING_VALUES));
++  } else if (ChipID == T194_CHIP_ID) {
++    CopyMem (Timings, &TimingsKSZ9031Xavier, sizeof (MICREL_TIMING_VALUES));
+   } else {
+     DEBUG ((DEBUG_ERROR, "Micrel: %a: Unsupported Chip ID %X\n", __FUNCTION__, ChipID));
+     return EFI_UNSUPPORTED;
+diff --git a/Silicon/NVIDIA/NVIDIA.dec b/Silicon/NVIDIA/NVIDIA.dec
+index c44e5c69..c402bf47 100644
+--- a/Silicon/NVIDIA/NVIDIA.dec
++++ b/Silicon/NVIDIA/NVIDIA.dec
+@@ -32,6 +32,7 @@
+   Test/Mock/Include
+ 
+ [Guids.common]
++  gDwEqosNetT194NonDiscoverableDeviceGuid = { 0xf34f455d, 0x7973, 0x4461, { 0x81, 0xa0, 0x9d, 0x39, 0x5d, 0x00, 0x82, 0xef } }
+   gNVIDIANonDiscoverableT194PcieDeviceGuid    = { 0xc1a8204a, 0xd79d, 0x42cc, { 0xa4, 0x60, 0x79, 0x8c, 0xf4, 0xab, 0x0a, 0xba } }
+   gNVIDIANonDiscoverableT194UsbPadDeviceGuid    = { 0x35717227, 0x85be, 0x47c9, { 0x98, 0x59, 0x0d, 0x5a, 0xc0, 0xda, 0x14, 0x0b } }
+   gNVIDIANonDiscoverableT194GpioDeviceGuid     = { 0x294a3144, 0x5e39, 0x4088, { 0xbd, 0x40, 0x8e, 0x49, 0xe0, 0x9e, 0x9c, 0x3d } }

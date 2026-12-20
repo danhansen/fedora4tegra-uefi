@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:20:50 -0500
+Subject: [PATCH] SdMmcControllerDxe: remove unused regulator pointer
+
+
+diff --git a/Silicon/NVIDIA/Drivers/SdMmcControllerDxe/SdMmcControllerDxe.c b/Silicon/NVIDIA/Drivers/SdMmcControllerDxe/SdMmcControllerDxe.c
+index 2ac2b16e..43de2adf 100644
+--- a/Silicon/NVIDIA/Drivers/SdMmcControllerDxe/SdMmcControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/SdMmcControllerDxe/SdMmcControllerDxe.c
+@@ -188,7 +188,6 @@ DeviceDiscoveryNotify (
+   )
+ {
+   EFI_STATUS                                     Status;
+-  CONST UINT32                                   *RegulatorPointer;
+   NVIDIA_REGULATOR_PROTOCOL                      *RegulatorProtocol;
+   NON_DISCOVERABLE_DEVICE                        *Device;
+   EFI_PLATFORM_TO_DRIVER_CONFIGURATION_PROTOCOL  *PlatformToDriverInterface;
+@@ -207,7 +206,6 @@ DeviceDiscoveryNotify (
+   INT32                                          ClocksLength;
+   UINT32                                         CurrentController;
+ 
+-  RegulatorPointer          = NULL;
+   RegulatorProtocol         = NULL;
+   Device                    = NULL;
+   PlatformToDriverInterface = NULL;

@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:10:58 -0500
+Subject: [PATCH] DeviceDiscoveryLib: count a power gate vote only after
+ successful activation
+
+
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
+index ef7612a3..62a9423f 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
+@@ -1318,7 +1318,6 @@ DeassertPgNodes (
+     PlatformResourceInfo->BpmpPgVotesTracker.NumEntries++;
+   }
+ 
+-  PlatformResourceInfo->BpmpPgVotesTracker.BpmpPgVotes[Count].Votes++;
+ 
+   Status = gBS->LocateProtocol (&gNVIDIABpmpIpcProtocolGuid, NULL, (VOID **)&BpmpIpcProtocol);
+   if (EFI_ERROR (Status)) {
+@@ -1335,9 +1334,13 @@ DeassertPgNodes (
+     Request.PgId     = PgId;
+     Request.Argument = CmdPgStateOn;
+ 
+-    return BpmpProcessPgCommand (BpmpIpcProtocol, This->BpmpPhandle, &Request, NULL, 0);
++    Status = BpmpProcessPgCommand (BpmpIpcProtocol, This->BpmpPhandle, &Request, NULL, 0);
++    if (EFI_ERROR (Status)) {
++      return Status;
++    }
+   }
+ 
++  PlatformResourceInfo->BpmpPgVotesTracker.BpmpPgVotes[Count].Votes++;
+   return EFI_SUCCESS;
+ }
+ 

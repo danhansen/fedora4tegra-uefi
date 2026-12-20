@@ -1,0 +1,142 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:10:19 -0500
+Subject: [PATCH] XUSB: unwind pad and timer state on failed host startup and
+ report publication errors
+
+
+diff --git a/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c b/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c
+index 3c9ac26e..b0c4f131 100644
+--- a/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c
++++ b/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c
+@@ -549,7 +549,11 @@ DisableVbus (
+ 
+   /* Stop the Over Current Timer Event if Enabled */
+   if (Private->HandleOverCurrent == TRUE) {
+-    gBS->CloseEvent (Private->TimerEvent);
++    if (Private->TimerEvent != NULL) {
++      gBS->CloseEvent (Private->TimerEvent);
++      Private->TimerEvent = NULL;
++    }
++
+     Private->HandleOverCurrent = FALSE;
+   }
+ 
+@@ -630,8 +634,10 @@ EnableVbus (
+    * periodically checks for any OC Conditions and handle accordingly
+    */
+   if (Private->HandleOverCurrent == TRUE) {
++    Private->TimerEvent = NULL;
+     Status = gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_NOTIFY, OverCurrentHandler, Private, &Private->TimerEvent);
+     if (EFI_ERROR (Status)) {
++      Private->TimerEvent = NULL;
+       DEBUG ((DEBUG_ERROR, "%a: Unable to create OverCurrent Timer\n", __FUNCTION__));
+       return Status;
+     }
+@@ -945,6 +951,9 @@ InitUsbHw194 (
+    * Enable VBUS for the host ports
+    */
+   Status = EnableVbus (Private);
++  if (EFI_ERROR (Status)) {
++    DeInitUsbHw194 (This);
++  }
+ 
+   return Status;
+ }
+diff --git a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
+index 9e0b5bea..27a8e578 100644
+--- a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
+@@ -259,7 +259,8 @@ DeviceDiscoveryNotify (
+   UINT32                           Index;
+   UINT32                           PgState;
+   EFI_STATUS                       ErrorStatus;
+-  VOID                             *ErrorProtocol;
++  BOOLEAN                          Published = FALSE;
++  BOOLEAN                          PadsReady = FALSE;
+   BOOLEAN                          IsT194;
+ 
+   IsT194 = (TegraGetChipID () == T194_CHIP_ID);
+@@ -280,7 +281,7 @@ DeviceDiscoveryNotify (
+                       );
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "%a: Unable to locate non discoverable device\n", __FUNCTION__));
+-        return Status;
++        goto ErrorExit;
+       }
+ 
+       // Force dma-coherent DMA type device.
+@@ -365,6 +366,7 @@ DeviceDiscoveryNotify (
+         goto ErrorExit;
+       }
+ 
++      Published = TRUE;
+       Status = gBS->HandleProtocol (ControllerHandle, &gNVIDIAPowerGateNodeProtocolGuid, (VOID **)&PgProtocol);
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "PowerGateNodeProtocol not found\r\n"));
+@@ -434,6 +436,7 @@ DeviceDiscoveryNotify (
+         goto ErrorExit;
+       }
+ 
++      PadsReady = TRUE;
+       DEBUG ((DEBUG_INFO, "%a: before XUSB_CFG_4_0 Init\n", __FUNCTION__));
+       /* Program Xhci PCI Cfg Registers */
+       reg_val  = MmioRead32 (CfgAddress + XUSB_CFG_4_0);
+@@ -531,7 +534,9 @@ DeviceDiscoveryNotify (
+                         Device,
+                         NULL
+                         );
+-        ASSERT_EFI_ERROR (Status);
++        if (EFI_ERROR (Status)) {
++          goto ErrorExit;
++        }
+       }
+ 
+       break;
+@@ -542,6 +547,14 @@ DeviceDiscoveryNotify (
+   return EFI_SUCCESS;
+ 
+ ErrorExit:
++  if (Private->ExitBootServicesEvent != NULL) {
++    gBS->CloseEvent (Private->ExitBootServicesEvent);
++  }
++
++  if (PadsReady) {
++    Private->mUsbPadCtlProtocol->DeInitHw (Private->mUsbPadCtlProtocol);
++  }
++
+   if (PgProtocol != NULL) {
+     /* Assert the PG in error case */
+     for (Index = 0; Index < PgProtocol->NumberOfPowerGates; Index++) {
+@@ -560,24 +573,16 @@ ErrorExit:
+     }
+   }
+ 
+-  ErrorStatus = gBS->HandleProtocol (
+-                       DriverHandle,
+-                       &gNVIDIAXhciControllerProtocolGuid,
+-                       &ErrorProtocol
+-                       );
+-  if (!EFI_ERROR (ErrorStatus)) {
+-    ErrorStatus = gBS->UninstallMultipleProtocolInterfaces (
++  if (Published) {
++    ErrorStatus = gBS->UninstallProtocolInterface (
+                          DriverHandle,
+                          &gNVIDIAXhciControllerProtocolGuid,
+-                         ErrorProtocol,
+-                         NULL
++                         &Private->XhciControllerProtocol
+                          );
+-    DEBUG ((DEBUG_ERROR, "%a: uninstalled xhci: %r\n", __FUNCTION__, ErrorStatus));
+-  }
+-
+-  if (Private->ExitBootServicesEvent != NULL) {
+-    ErrorStatus = gBS->CloseEvent (Private->ExitBootServicesEvent);
+-    DEBUG ((DEBUG_ERROR, "%a: closed event:%r\n", __FUNCTION__, ErrorStatus));
++    if (EFI_ERROR (ErrorStatus)) {
++      DEBUG ((DEBUG_ERROR, "%a: xHCI protocol still in use: %r\n", __FUNCTION__, ErrorStatus));
++      return Status;
++    }
+   }
+ 
+   FreePool (Private);

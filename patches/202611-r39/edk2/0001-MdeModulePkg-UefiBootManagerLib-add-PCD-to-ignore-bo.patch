@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bob Morgan <bobm@nvidia.com>
+Date: Wed, 1 Apr 2026 15:17:59 -0700
+Subject: [PATCH] MdeModulePkg/UefiBootManagerLib: add PCD to ignore boot
+ option description
+
+Add PcdFindLoadOptionIgnoreDescription to allow
+EfiBootManagerFindLoadOption() to ignore the
+Description field when comparing load options.
+
+Signed-off-by: Bob Morgan <bobm@nvidia.com>
+(cherry picked from commit e0e29fbb064ac9544c1c1eae4b9fff5f4b8a11e3)
+
+diff --git a/MdeModulePkg/Include/Library/UefiBootManagerLib.h b/MdeModulePkg/Include/Library/UefiBootManagerLib.h
+index 11f7e3fc..7b67d2ea 100644
+--- a/MdeModulePkg/Include/Library/UefiBootManagerLib.h
++++ b/MdeModulePkg/Include/Library/UefiBootManagerLib.h
+@@ -232,6 +232,8 @@ EfiBootManagerSortLoadOptionVariable (
+   The function consider two load options are equal when the
+   OptionType, Attributes, Description, FilePath and OptionalData are equal.
+ 
++  If PcdFindLoadOptionIgnoreDescription is TRUE, then Description is not compared.
++
+   @param Key    Pointer to the load option to be found.
+   @param Array  Pointer to the array of load options to be found.
+   @param Count  Number of entries in the Array.
+diff --git a/MdeModulePkg/Library/UefiBootManagerLib/BmLoadOption.c b/MdeModulePkg/Library/UefiBootManagerLib/BmLoadOption.c
+index 1499f908..d7b6777e 100644
+--- a/MdeModulePkg/Library/UefiBootManagerLib/BmLoadOption.c
++++ b/MdeModulePkg/Library/UefiBootManagerLib/BmLoadOption.c
+@@ -567,6 +567,8 @@ EfiBootManagerInitializeLoadOption (
+   The function consider two load options are equal when the
+   OptionType, Attributes, Description, FilePath and OptionalData are equal.
+ 
++  If PcdFindLoadOptionIgnoreDescription is TRUE, then Description is not compared.
++
+   @param Key    Pointer to the load option to be found.
+   @param Array  Pointer to the array of load options to be found.
+   @param Count  Number of entries in the Array.
+@@ -587,7 +589,8 @@ EfiBootManagerFindLoadOption (
+   for (Index = 0; Index < Count; Index++) {
+     if ((Key->OptionType == Array[Index].OptionType) &&
+         (Key->Attributes == Array[Index].Attributes) &&
+-        (StrCmp (Key->Description, Array[Index].Description) == 0) &&
++        (PcdGetBool (PcdFindLoadOptionIgnoreDescription) ||
++         (StrCmp (Key->Description, Array[Index].Description) == 0)) &&
+         (CompareMem (Key->FilePath, Array[Index].FilePath, GetDevicePathSize (Key->FilePath)) == 0) &&
+         (Key->OptionalDataSize == Array[Index].OptionalDataSize) &&
+         (CompareMem (Key->OptionalData, Array[Index].OptionalData, Key->OptionalDataSize) == 0))
+diff --git a/MdeModulePkg/Library/UefiBootManagerLib/UefiBootManagerLib.inf b/MdeModulePkg/Library/UefiBootManagerLib/UefiBootManagerLib.inf
+index d1320ce0..f6555b98 100644
+--- a/MdeModulePkg/Library/UefiBootManagerLib/UefiBootManagerLib.inf
++++ b/MdeModulePkg/Library/UefiBootManagerLib/UefiBootManagerLib.inf
+@@ -120,3 +120,4 @@
+   gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile                     ## CONSUMES
+   gEfiMdeModulePkgTokenSpaceGuid.PcdDriverHealthConfigureForm               ## SOMETIMES_CONSUMES
+   gEfiMdeModulePkgTokenSpaceGuid.PcdMaxRepairCount                          ## CONSUMES
++  gEfiMdeModulePkgTokenSpaceGuid.PcdFindLoadOptionIgnoreDescription         ## CONSUMES
+diff --git a/MdeModulePkg/MdeModulePkg.dec b/MdeModulePkg/MdeModulePkg.dec
+index af6770e5..57de1c15 100644
+--- a/MdeModulePkg/MdeModulePkg.dec
++++ b/MdeModulePkg/MdeModulePkg.dec
+@@ -1625,6 +1625,11 @@
+   # @Prompt Boot Manager Menu File
+   gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile|{ 0xdc, 0x5b, 0xc2, 0xee, 0xf2, 0x67, 0x95, 0x4d, 0xb1, 0xd5, 0xf8, 0x1b, 0x20, 0x39, 0xd1, 0x1d }|VOID*|0x0001006b
+ 
++  ## When TRUE, EfiBootManagerFindLoadOption() matches load options without comparing
++  #  the Description field (OptionType, Attributes, FilePath, and OptionalData must still match).
++  # @Prompt Ignore load option description when finding a matching load option
++  gEfiMdeModulePkgTokenSpaceGuid.PcdFindLoadOptionIgnoreDescription|FALSE|BOOLEAN|0x0001007B
++
+   ## This PCD points to the formset GUID of the driver health management form
+   #  The form will be popped up by BDS core when there are Configuration Required driver health instances.
+   #  Platform can customize the PCD to point to different formset.
+diff --git a/MdeModulePkg/MdeModulePkg.uni b/MdeModulePkg/MdeModulePkg.uni
+index cf1d2fcc..0b6920be 100644
+--- a/MdeModulePkg/MdeModulePkg.uni
++++ b/MdeModulePkg/MdeModulePkg.uni
+@@ -865,6 +865,11 @@
+ #string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdBootManagerMenuFile_HELP  #language en-US "This PCD points to the file name GUID of the BootManagerMenuApp\n"
+                                                                                         "Platform can customize the PCD to point to different application for Boot Manager Menu"
+ 
++#string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdFindLoadOptionIgnoreDescription_PROMPT  #language en-US "Ignore load option description when finding a matching load option"
++
++#string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdFindLoadOptionIgnoreDescription_HELP  #language en-US "When TRUE, EfiBootManagerFindLoadOption() treats two load options as equal without comparing the Description string.\n"
++                                                                                              "OptionType, Attributes, FilePath, and OptionalData must still match."
++
+ #string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdDriverHealthConfigureForm_PROMPT  #language en-US "Driver Health Management Form"
+ 
+ #string STR_gEfiMdeModulePkgTokenSpaceGuid_PcdDriverHealthConfigureForm_HELP  #language en-US "This PCD points to the formset GUID of the driver health management form\n"

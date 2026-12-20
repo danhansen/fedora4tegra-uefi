@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:17:52 -0500
+Subject: [PATCH] EqosDeviceDxe: drop stale descriptor references across SNP
+ reset and shutdown
+
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
+index 0b3e2151..280bca08 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
+@@ -254,10 +254,7 @@ SnpReset (
+     return EFI_NOT_STARTED;
+   }
+ 
+-  hw_stop_mac (Snp->MacDriver.osi_core);
+-
+-  osi_hw_dma_deinit (Snp->MacDriver.osi_dma);
+-  Snp->DmaInitialized = FALSE;
++  StopEqosDma (Snp);
+ 
+   // Initiate a PHY reset
+   Status = PhySoftReset (&Snp->PhyDriver);
+@@ -320,10 +317,7 @@ SnpShutdown (
+     return EFI_NOT_STARTED;
+   }
+ 
+-  hw_stop_mac (Snp->MacDriver.osi_core);
+-
+-  osi_hw_dma_deinit (Snp->MacDriver.osi_dma);
+-  Snp->DmaInitialized = FALSE;
++  StopEqosDma (Snp);
+ 
+   Snp->SnpMode.State = EfiSimpleNetworkStarted;
+ 
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.h b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.h
+index 8de45888..282bcfc9 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.h
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.h
+@@ -63,6 +63,13 @@ typedef struct {
+   CHAR8                               DeviceTreePath[64];
+ } SIMPLE_NETWORK_DRIVER;
+ 
++// Stop the DMA engines and invalidate cached descriptors, keeping the
++// allocated rings available for the next SNP Initialize or Reset.
++VOID
++StopEqosDma (
++  IN SIMPLE_NETWORK_DRIVER  *Snp
++  );
++
+ extern EFI_COMPONENT_NAME_PROTOCOL   gSnpComponentName;
+ extern EFI_COMPONENT_NAME2_PROTOCOL  gSnpComponentName2;
+ 
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index 920ff5c6..03e41be4 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -72,7 +72,6 @@ SIMPLE_NETWORK_DEVICE_PATH  PathTemplate = {
+ };
+ 
+ // Binding can start DMA before the first SNP client calls Initialize.
+-STATIC
+ VOID
+ StopEqosDma (
+   IN SIMPLE_NETWORK_DRIVER  *Snp
+@@ -83,6 +82,10 @@ StopEqosDma (
+     osi_hw_dma_deinit (Snp->MacDriver.osi_dma);
+     Snp->DmaInitialized = FALSE;
+   }
++
++  Snp->MacDriver.tx_completed_buffer = NULL;
++  Snp->MacDriver.rx_pkt_swcx         = NULL;
++  Snp->MacDriver.rxpkt_cx            = NULL;
+ }
+ 
+ STATIC

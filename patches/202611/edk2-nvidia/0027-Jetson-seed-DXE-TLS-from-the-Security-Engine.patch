@@ -1,0 +1,23 @@
+From de8fa973c04a4fb610802a82c57f9076672771a9 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 20:35:36 -0500
+Subject: [PATCH] Jetson: seed DXE TLS from the Security Engine
+
+Bind only TlsDxe to the same SE protocol and dispatch dependency as RngDxe. Avoid timer-derived bytes in the OpenSSL entropy pool without introducing boot services dependencies in runtime or early DXE modules.
+
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index 835d878a3ae795aca05fab54fbfa4828290d6e2e..39b9729ce0b09eac71aa840e3cf2a77772a072e6 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -824,7 +824,10 @@ CONFIG_MEMORY_TEST=n
+   NetworkPkg/Udp6Dxe/Udp6Dxe.inf
+   NetworkPkg/Mtftp6Dxe/Mtftp6Dxe.inf
+ 
+-  NetworkPkg/TlsDxe/TlsDxe.inf
++  NetworkPkg/TlsDxe/TlsDxe.inf {
++    <LibraryClasses>
++      RngLib|Silicon/NVIDIA/Library/SeRngLib/SeRngLib.inf
++  }
+   NetworkPkg/TlsAuthConfigDxe/TlsAuthConfigDxe.inf
+   NetworkPkg/DnsDxe/DnsDxe.inf
+   NetworkPkg/HttpDxe/HttpDxe.inf

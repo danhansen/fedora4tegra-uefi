@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:06:10 -0500
+Subject: [PATCH] Tegra: use upstream ARM base, SMCCC and phase-specific
+ exception libraries
+
+
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index ccd67371..0352007b 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -103,6 +103,7 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+ !endif
+ 
+ [LibraryClasses.common]
++  ArmSmcccSocIdLib|ArmPkg/Library/ArmSmcccSocIdLib/ArmSmcccSocIdLib.inf
+   DebugLib|MdeModulePkg/Library/PeiDxeDebugLibReportStatusCode/PeiDxeDebugLibReportStatusCode.inf
+   DebugLogScratchRegLib|Silicon/NVIDIA/Library/DebugLogScratchRegLib/DebugLogScratchRegLib.inf
+ !ifdef CONFIG_DEBUG_DYNAMIC_PRINT_LEVEL
+@@ -174,18 +175,11 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+ 
+   # ARM Architectural Libraries
+   CacheMaintenanceLib|ArmPkg/Library/ArmCacheMaintenanceLib/ArmCacheMaintenanceLib.inf
+-  DefaultExceptionHandlerLib|ArmPkg/Library/DefaultExceptionHandlerLib/DefaultExceptionHandlerLib.inf
+-  ImageInfoLib|ArmPkg/Library/ImageInfoLib/ImageInfoLib.inf
+-!ifdef CONFIG_DEBUG_LOG_SCRATCH_REG
+-  DefaultExceptionCallbackLib|Silicon/NVIDIA/Server/TH500/Library/DefaultExceptionCallbackLibServer/DefaultExceptionCallbackLibServer.inf
+-!else
+-  DefaultExceptionCallbackLib|ArmPkg/Library/DefaultExceptionCallbackLibNull/DefaultExceptionCallbackLibNull.inf
+-!endif
+-  CpuExceptionHandlerLib|ArmPkg/Library/ArmExceptionLib/ArmExceptionLib.inf
++  CpuExceptionHandlerLib|UefiCpuPkg/Library/CpuExceptionHandlerLib/DxeCpuExceptionHandlerLib.inf
+   ArmSmcLib|MdePkg/Library/ArmSmcLib/ArmSmcLib.inf
+   ArmGenericTimerCounterLib|ArmPkg/Library/ArmGenericTimerPhyCounterLib/ArmGenericTimerPhyCounterLib.inf
+   ResetSystemLib|ArmPkg/Library/ArmPsciResetSystemLib/ArmPsciResetSystemLib.inf
+-  ArmLib|ArmPkg/Library/ArmLib/ArmBaseLib.inf
++  ArmLib|MdePkg/Library/ArmLib/ArmBaseLib.inf
+   ArmMmuLib|UefiCpuPkg/Library/ArmMmuLib/ArmMmuBaseLib.inf
+   OpteeNvLib|Silicon/NVIDIA/Library/OpteeNvLib/OpteeNvLib.inf
+ 
+@@ -529,14 +523,9 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+   ProtocolHelperLib|Silicon/NVIDIA/Library/ProtocolHelperLib/ProtocolHelperLib.inf
+ 
+ [LibraryClasses.common.SEC]
++  CpuExceptionHandlerLib|UefiCpuPkg/Library/CpuExceptionHandlerLib/SecPeiCpuExceptionHandlerLib.inf
+   DebugAgentLib|ArmPkg/Library/DebugAgentSymbolsBaseLib/DebugAgentSymbolsBaseLib.inf
+-  DefaultExceptionHandlerLib|ArmPkg/Library/DefaultExceptionHandlerLib/DefaultExceptionHandlerLib.inf
+   DebugLogScratchRegLib|Silicon/NVIDIA/Library/DebugLogScratchRegLib/DebugLogScratchRegLib.inf
+-!ifdef CONFIG_DEBUG_LOG_SCRATCH_REG
+-  DefaultExceptionCallbackLib|Silicon/NVIDIA/Server/TH500/Library/DefaultExceptionCallbackLibServer/DefaultExceptionCallbackLibServerPrePi.inf
+-!else
+-  DefaultExceptionCallbackLib|ArmPkg/Library/DefaultExceptionCallbackLibNull/DefaultExceptionCallbackLibNull.inf
+-!endif
+   PrePiLib|EmbeddedPkg/Library/PrePiLib/PrePiLib.inf
+   ExtractGuidedSectionLib|EmbeddedPkg/Library/PrePiExtractGuidedSectionLib/PrePiExtractGuidedSectionLib.inf
+   NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
+@@ -1570,10 +1559,7 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+   # PEI Phase modules
+   #
+ !ifdef CONFIG_PREPI_MODE
+-  Silicon/NVIDIA/PrePi/PrePi.inf {
+-    <LibraryClasses>
+-      DefaultExceptionHandlerLib|Silicon/NVIDIA/Library/PrePiDefaultExceptionHandlerLib/PrePiDefaultExceptionHandlerLib.inf
+-  }
++  Silicon/NVIDIA/PrePi/PrePi.inf
+ !endif
+ 
+   #

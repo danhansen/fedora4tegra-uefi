@@ -1,0 +1,40 @@
+From b3752e490a11e44489d8540be6dfc346eb4cd2b4 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 21:26:28 -0500
+Subject: [PATCH] PlatformBootManagerLib: link DXE services and release async
+ handle list
+
+Declare the dispatch dependency missing on R35 and free the temporary protocol snapshot after draining it.
+
+diff --git a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
+index c0f8992b210dfbc92ba0a2d13d9e3fd6e83ae14e..cb90302f8c5ad4ad066280268a7302ddd1cfcac7 100644
+--- a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
++++ b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
+@@ -16,6 +16,7 @@
+ #include <Library/CapsuleLib.h>
+ #include <Library/DevicePathLib.h>
+ #include <Library/DxeServicesLib.h>
++#include <Library/DxeServicesTableLib.h>
+ #include <Library/HobLib.h>
+ #include <Library/PcdLib.h>
+ #include <Library/UefiBootManagerLib.h>
+@@ -1408,6 +1409,7 @@ WaitForAsyncDrivers (
+     } while (StillPending);
+   }
+ 
++  FreePool (HandleBuffer);
+   if (Handles != 0) {
+     gDS->Dispatch ();
+   }
+diff --git a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
+index 56c6d96cfaecf6e0638518db51d2a1928c232298..396bcbcd3f62f421630a48942db663f2d4e86a72 100644
+--- a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
++++ b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
+@@ -46,6 +46,7 @@
+   DebugLib
+   DevicePathLib
+   DxeServicesLib
++  DxeServicesTableLib
+   HobLib
+   MemoryAllocationLib
+   PcdLib

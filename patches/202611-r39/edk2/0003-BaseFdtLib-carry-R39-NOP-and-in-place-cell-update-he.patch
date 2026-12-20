@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:10:56 -0500
+Subject: [PATCH] BaseFdtLib: carry R39 NOP and in-place cell update helpers
+ from a6d0084d and 65cac33f
+
+
+diff --git a/MdePkg/Include/Library/FdtLib.h b/MdePkg/Include/Library/FdtLib.h
+index 278b7287..76be7248 100644
+--- a/MdePkg/Include/Library/FdtLib.h
++++ b/MdePkg/Include/Library/FdtLib.h
+@@ -1096,6 +1096,44 @@ FdtNodeCheckCompatible (
+   IN CONST CHAR8  *Compatible
+   );
+ 
++/**
++  Turn a property into nop tags.
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node containing the property.
++  @param[in] Name           Name of the property to nop.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtNopProperty (
++  IN OUT VOID     *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Name
++  );
++
++/**
++  Set a 32-bit integer property in-place (converts to big-endian).
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node containing the property.
++  @param[in] Name           Name of the property.
++  @param[in] Value          32-bit value to set.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtSetPropInplaceU32 (
++  IN OUT VOID     *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Name,
++  IN UINT32       Value
++  );
++
+ /**
+   Turn a node and its subnodes into nop tags.
+ 
+diff --git a/MdePkg/Library/BaseFdtLib/FdtLib.c b/MdePkg/Library/BaseFdtLib/FdtLib.c
+index 22e7f870..b565f689 100644
+--- a/MdePkg/Library/BaseFdtLib/FdtLib.c
++++ b/MdePkg/Library/BaseFdtLib/FdtLib.c
+@@ -1059,6 +1059,52 @@ FdtNodeCheckCompatible (
+   return fdt_node_check_compatible (Fdt, NodeOffset, Compatible);
+ }
+ 
++/**
++  Turn a property into nop tags.
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node containing the property.
++  @param[in] Name           Name of the property to nop.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtNopProperty (
++  IN OUT VOID     *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Name
++  )
++{
++  return fdt_nop_property (Fdt, NodeOffset, Name);
++}
++
++/**
++  Set a 32-bit integer property in-place (converts to big-endian).
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node containing the property.
++  @param[in] Name           Name of the property.
++  @param[in] Value          32-bit value to set.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtSetPropInplaceU32 (
++  IN OUT VOID     *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Name,
++  IN UINT32       Value
++  )
++{
++  UINT32  Tmp = CpuToFdt32 (Value);
++
++  return FdtSetPropInplace (Fdt, NodeOffset, Name, &Tmp, sizeof (Tmp));
++}
++
+ /**
+   Turn a node and its subnodes into nop tags.
+ 

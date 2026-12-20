@@ -1,0 +1,25 @@
+From 58186f111e194039c0c5b29ccdf89358a5cbcf37 Mon Sep 17 00:00:00 2001
+From: Abhishek Mainkar <abmainkar@nvidia.com>
+Date: Sun, 13 Dec 2026 21:27:48 -0500
+Subject: [PATCH] EqosDeviceDxe: enumerate Ethernet directly before starting
+ cooperative discovery
+
+Partial backport of NVIDIA 408ab9e0b7092e4085423ea746d7f00fc31960e1.
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index 0e01623b927d14820e5f2f327f854907d523946a..1d3f6628ee6c8bd24b56b7f1cacc817c0d62bb1d 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -43,10 +43,11 @@ NVIDIA_COMPATIBILITY_MAPPING  gDeviceCompatibilityMap[] = {
+ 
+ NVIDIA_DEVICE_DISCOVERY_CONFIG  gDeviceDiscoverDriverConfig = {
+   .DriverName                      = L"NVIDIA EQoS ethernet controller driver",
+-  .UseDriverBinding                = TRUE,
++  .UseDriverBinding                = FALSE,
+   .AutoEnableClocks                = TRUE,
+   .AutoResetModule                 = TRUE,
+   .SkipEdkiiNondiscoverableInstall = TRUE,
++  .DirectEnumerationSupport        = TRUE
+ };
+ 
+ STATIC

@@ -1,0 +1,267 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:03:12 -0500
+Subject: [PATCH] DeviceDiscoveryDriverLib: report immediate and deferred start
+ errors and release failed bindings
+
+
+diff --git a/Silicon/NVIDIA/Include/Protocol/AsyncDriverStatus.h b/Silicon/NVIDIA/Include/Protocol/AsyncDriverStatus.h
+index 7c9223fe..0fb160a8 100644
+--- a/Silicon/NVIDIA/Include/Protocol/AsyncDriverStatus.h
++++ b/Silicon/NVIDIA/Include/Protocol/AsyncDriverStatus.h
+@@ -24,20 +24,23 @@
+ typedef struct _NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL;
+ 
+ /**
+-  Gets info on if an async driver is still running.
++  Report completion of all cooperative probes owned by this image.
+ 
+-  @param[in]     This                The instance of the NVIDIA_SE_RNG_PROTOCOL.
+-  @param[out]    StillPending        This driver is still running setup
++  @param[in]  This          Async driver status protocol instance.
++  @param[out] StillPending  TRUE until enumeration and all starts finish.
++                            Valid on error when a non-NULL pointer was supplied.
+ 
+-  @retval EFI_SUCCESS                Status was returned.
+-  @retval EFI_INVALID_PARAMETER      StillPending is NULL.
+-  @retval others                     Error processing status
++  @retval EFI_SUCCESS            Pending, or completed without error.
++  @retval EFI_INVALID_PARAMETER  StillPending is NULL.
++  @retval Others                 With StillPending FALSE, a terminal driver
++                                 error. With TRUE, completion is not known
++                                 and the boot manager must not hand off.
+ **/
+ typedef
+ EFI_STATUS
+ (EFIAPI *ASYNC_DRIVER_GETSTATUS)(
+   IN  NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL   *This,
+-  IN  BOOLEAN                               *StillPending
++  OUT BOOLEAN                               *StillPending
+   );
+ 
+ /// NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL protocol structure.
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+index c87556f9..73f22b56 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+@@ -44,30 +44,27 @@ STATIC EFI_SYSTEM_CONTEXT_AARCH64              MainContext            = { 0 };
+ STATIC UINTN                                   SubThreadsRunning      = 0;
+ STATIC NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL     *AsyncProtocol         = NULL;
+ STATIC NVIDIA_DEVICE_DISCOVERY_THREAD_CONTEXT  *CurrentThread         = NULL;
++STATIC EFI_STATUS                              AsyncResult            = EFI_SUCCESS;
+ BOOLEAN                                        EnumerationCompleted   = FALSE;
+ 
+ /**
+-  Gets info on if an async driver is still running.
+-
+-  @param[in]     This                The instance of the NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL.
+-  @param[out]    StillPending        This driver is still running setup
+-
+-  @retval EFI_SUCCESS                Status was returned.
+-  @retval EFI_INVALID_PARAMETER      StillPending is NULL.
+-  @retval others                     Error processing status
++  Return the first binding error only once all probes have completed.
++  See ASYNC_DRIVER_GETSTATUS for the meaning of StillPending on error.
+ **/
+ EFI_STATUS
++EFIAPI
+ DeviceDiscoveryAsyncStatus (
+   IN  NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL  *This,
+-  IN  BOOLEAN                              *StillPending
++  OUT BOOLEAN                              *StillPending
+   )
+ {
+   if (StillPending == NULL) {
+     return EFI_INVALID_PARAMETER;
+   }
+ 
+-  *StillPending = (SubThreadsRunning != 0);
+-  return EFI_SUCCESS;
++  // A failed sibling must not release the barrier while another is running.
++  *StillPending = !EnumerationCompleted || (SubThreadsRunning != 0);
++  return *StillPending ? EFI_SUCCESS : AsyncResult;
+ }
+ 
+ VOID
+@@ -199,13 +196,16 @@ DeviceDiscoveryOnExitBootServices (
+   @brief Run a device context until it yields or completes at TPL_CALLBACK.
+ 
+   @param ThreadContext Device stack and timer.
++  @return The binding result on completion, EFI_SUCCESS while pending.
+ **/
+ STATIC
+-VOID
++EFI_STATUS
+ ResumeDeviceThread (
+   IN NVIDIA_DEVICE_DISCOVERY_THREAD_CONTEXT  *ThreadContext
+   )
+ {
++  EFI_STATUS  Status;
++
+   CurrentThread = ThreadContext;
+   SwapSystemContext (
+     (EFI_SYSTEM_CONTEXT)&MainContext,
+@@ -214,9 +214,14 @@ ResumeDeviceThread (
+ 
+   // Only the main context can free a finished thread's stack.
+   if (ThreadContext->Timer == NULL) {
++    Status = ThreadContext->StartStatus;
+     FreePages ((VOID *)ThreadContext->StackBase, EFI_SIZE_TO_PAGES (THREAD_STACK_SIZE));
+     FreePool (ThreadContext);
++    return Status;
+   }
++
++  ThreadContext->Deferred = TRUE;
++  return EFI_SUCCESS;
+ }
+ 
+ VOID
+@@ -267,6 +272,32 @@ DeviceDiscoveryThreadMicroSecondDelay (
+   return MicroSeconds;
+ }
+ 
++// Called on the initial stack or after a deferred driver start fails.
++// Keep the context alive if another agent still has the protocol open.
++STATIC
++VOID
++ReleaseFailedBinding (
++  IN EFI_HANDLE  Controller
++  )
++{
++  EFI_STATUS                       Status;
++  NVIDIA_DEVICE_DISCOVERY_CONTEXT  *Context;
++
++  Status = gBS->HandleProtocol (Controller, &gNVIDIADeviceDiscoveryContextGuid, (VOID **)&Context);
++  if (!EFI_ERROR (Status)) {
++    Status = gBS->UninstallProtocolInterface (Controller, &gNVIDIADeviceDiscoveryContextGuid, Context);
++    if (!EFI_ERROR (Status)) {
++      if (Context->OnExitBootServicesEvent != NULL) {
++        gBS->CloseEvent (Context->OnExitBootServicesEvent);
++      }
++
++      FreePool (Context);
++    }
++  }
++
++  gBS->CloseProtocol (Controller, &gNVIDIANonDiscoverableDeviceProtocolGuid, mImageHandle, Controller);
++}
++
+ /**
+   @brief Wrapper function for driver start
+ 
+@@ -290,8 +321,16 @@ DeviceThreadMain (
+              ThreadContext->Controller,
+              ThreadContext->Node
+              );
++  ThreadContext->StartStatus = Status;
+   if (EFI_ERROR (Status)) {
+-    DEBUG ((DEBUG_ERROR, "%a, driver returned %r to start notification\r\n", __FUNCTION__, Status));
++    DEBUG ((DEBUG_ERROR, "%a: controller %p start failed: %r\n", __FUNCTION__, ThreadContext->Controller, Status));
++    if (!EFI_ERROR (AsyncResult)) {
++      AsyncResult = Status;
++    }
++
++    if (ThreadContext->Deferred) {
++      ReleaseFailedBinding (ThreadContext->Controller);
++    }
+   }
+ 
+   CurrentThread = NULL;
+@@ -306,6 +345,9 @@ DeviceThreadMain (
+                NULL,
+                NULL
+                );
++    if (EFI_ERROR (Status) && !EFI_ERROR (AsyncResult)) {
++      AsyncResult = Status;
++    }
+   }
+ 
+   SwapSystemContext (
+@@ -400,8 +442,10 @@ ThreadedDeviceStart (
+   }
+ 
+   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
+-  ResumeDeviceThread (NewContext);
++  // Resume owns the stack from this point, even for an immediate failure.
++  Status = ResumeDeviceThread (NewContext);
+   gBS->RestoreTPL (OldTpl);
++  return Status;
+ 
+ ErrorExit:
+   if (EFI_ERROR (Status)) {
+@@ -569,17 +613,7 @@ DeviceDiscoveryStart (
+     }
+   }
+ 
+-  if (gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
+-    Status = ThreadedDeviceStart (
+-               mImageHandle,
+-               Controller,
+-               Node
+-               );
+-    if (EFI_ERROR (Status)) {
+-      DEBUG ((DEBUG_ERROR, "%a, threaded device start returned %r\r\n", __FUNCTION__, Status));
+-      goto ErrorExit;
+-    }
+-  } else {
++  if (!gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
+     Status = DeviceDiscoveryNotify (
+                DeviceDiscoveryDriverBindingStart,
+                mImageHandle,
+@@ -603,6 +637,19 @@ DeviceDiscoveryStart (
+     goto ErrorExit;
+   }
+ 
++  if (gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
++    Status = ThreadedDeviceStart (
++               mImageHandle,
++               Controller,
++               Node
++               );
++    if (EFI_ERROR (Status)) {
++      DEBUG ((DEBUG_ERROR, "%a, threaded device start returned %r\r\n", __FUNCTION__, Status));
++      ReleaseFailedBinding (Controller);
++      return Status;
++    }
++  }
++
+   if (!gDeviceDiscoverDriverConfig.SkipEdkiiNondiscoverableInstall) {
+     ASSERT (!gDeviceDiscoverDriverConfig.ThreadedDeviceStart);
+     Status = gBS->InstallMultipleProtocolInterfaces (
+@@ -618,6 +665,8 @@ DeviceDiscoveryStart (
+         Controller,
+         Node
+         );
++      ReleaseFailedBinding (Controller);
++      return Status;
+     }
+   }
+ 
+@@ -812,11 +861,9 @@ DeviceDiscoveryEnumerateDevices (
+       continue;
+     }
+ 
+-    Status = DeviceDiscoveryStart (
+-               DeviceHandle
+-               );
+-    if (EFI_ERROR (Status)) {
+-      continue;
++    Status = DeviceDiscoveryStart (DeviceHandle);
++    if (EFI_ERROR (Status) && gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
++      DEBUG ((DEBUG_ERROR, "%a: controller %p failed: %r\n", __FUNCTION__, DeviceHandle, Status));
+     }
+   }
+ 
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLibPrivate.h b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLibPrivate.h
+index a5a52f62..05cb2dba 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLibPrivate.h
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLibPrivate.h
+@@ -27,6 +27,8 @@ typedef struct {
+ typedef struct {
+   EFI_PHYSICAL_ADDRESS                   StackBase;
+   EFI_EVENT                              Timer;
++  EFI_STATUS                             StartStatus;
++  BOOLEAN                                Deferred;
+   EFI_SYSTEM_CONTEXT_AARCH64             Context;
+   EFI_HANDLE                             DriverHandle;
+   EFI_HANDLE                             Controller;

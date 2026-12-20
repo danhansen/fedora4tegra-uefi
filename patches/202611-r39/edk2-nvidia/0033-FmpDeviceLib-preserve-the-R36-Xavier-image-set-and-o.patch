@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:16:08 -0500
+Subject: [PATCH] FmpDeviceLib: preserve the R36 Xavier image set and optional
+ slot B MB1
+
+
+diff --git a/Silicon/NVIDIA/Library/FmpDeviceLib/FwImageNames.c b/Silicon/NVIDIA/Library/FmpDeviceLib/FwImageNames.c
+index 9261a6d0..a60ef21c 100644
+--- a/Silicon/NVIDIA/Library/FmpDeviceLib/FwImageNames.c
++++ b/Silicon/NVIDIA/Library/FmpDeviceLib/FwImageNames.c
+@@ -25,6 +25,19 @@ STATIC CONST CHAR16  *SystemFwImageNamesCommon[] = {
+   NULL
+ };
+ 
++STATIC CONST CHAR16  *SystemFwImageNamesT194[] = {
++  L"adsp-fw",
++  L"bootloader-dtb",
++  L"mts-mce",
++  L"mts-preboot",
++  L"mts-proper",
++  L"rce-fw",
++  L"secure-os",
++  L"spe-fw",
++  L"VER",
++  NULL
++};
++
+ STATIC CONST CHAR16  *SystemFwImageNamesAndroidT234[] = {
+   L"adsp-fw",
+   L"mb2rf",
+@@ -157,6 +170,9 @@ FwImageGetRequiredList (
+   CONST CHAR16  **ImageList;
+ 
+   switch (ChipId) {
++    case T194_CHIP_ID:
++      ImageList = CombineLists (SystemFwImageNamesT194, SystemFwImageNamesCommon, ImageCount);
++      break;
+     case T234_CHIP_ID:
+       if ((PcdGetBool (PcdBootAndroidImage))) {
+         ImageList = CombineLists (
+diff --git a/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c b/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c
+index 301619e7..d0df74cf 100644
+--- a/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c
++++ b/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c
+@@ -528,6 +528,23 @@ GetPackageImageIndex (
+   EFI_STATUS    Status;
+   CONST CHAR16  *PkgImageName;
+ 
++  // Xavier packages may supply a separate MB1 for the inactive B chain.
++  if ((TegraGetChipID () == T194_CHIP_ID) && (mActiveBootChain == BOOT_CHAIN_A) &&
++      (StrCmp (Name, L"mb1") == 0))
++  {
++    Status = FwPackageGetImageIndex (
++               Header,
++               L"mb1_b",
++               mIsProductionFused,
++               mPlatformCompatSpec,
++               mPlatformSpec,
++               ImageIndex
++               );
++    if (Status != EFI_NOT_FOUND) {
++      return Status;
++    }
++  }
++
+   PkgImageName = GetPackageImageName (Name, Header);
+   Status       = FwPackageGetImageIndex (
+                    Header,

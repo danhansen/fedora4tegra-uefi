@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 01:19:39 -0500
+Subject: [PATCH] DeviceTreeHelperLib: default missing interrupt-map parent
+ address cells to zero
+
+
+diff --git a/Silicon/NVIDIA/Library/DeviceTreeHelperLib/DeviceTreeHelperLibParser.c b/Silicon/NVIDIA/Library/DeviceTreeHelperLib/DeviceTreeHelperLibParser.c
+index 48a11514..7081734a 100644
+--- a/Silicon/NVIDIA/Library/DeviceTreeHelperLib/DeviceTreeHelperLibParser.c
++++ b/Silicon/NVIDIA/Library/DeviceTreeHelperLib/DeviceTreeHelperLibParser.c
+@@ -831,7 +831,16 @@ DeviceTreeGetInterruptMap (
+       break;
+     }
+ 
+-    Status = DeviceTreeGetNodePropertyValue32 (ParentNodeOffset, "#address-cells", &ParentAddressCells);
++    // An interrupt-map parent can omit the unit address (e.g. T194 GIC).
++    // Match Linux drivers/of/irq.c, not the generic bus default of two.
++    Status = DeviceTreeGetNodeProperty (ParentNodeOffset, "#address-cells", NULL, NULL);
++    if (Status == EFI_NOT_FOUND) {
++      ParentAddressCells = 0;
++      Status             = EFI_SUCCESS;
++    } else if (!EFI_ERROR (Status)) {
++      Status = DeviceTreeGetNodePropertyValue32 (ParentNodeOffset, "#address-cells", &ParentAddressCells);
++    }
++
+     if (EFI_ERROR (Status)) {
+       DEBUG ((DEBUG_ERROR, "%a: Got %r trying to get #address-cells for NodeOffset 0x%x\n", __FUNCTION__, Status, ParentNodeOffset));
+       break;

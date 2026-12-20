@@ -1,0 +1,127 @@
+From 735fc3b89af24d25034f9005011f0a7eef4d59a8 Mon Sep 17 00:00:00 2001
+From: Jeff Brasen <jbrasen@nvidia.com>
+Date: Sun, 13 Dec 2026 21:28:11 -0500
+Subject: [PATCH] EqosDeviceDxe: yield during PHY and MAC startup delays
+
+Partial backport of NVIDIA b898a560913af32ddc8afc586ac43ab0c90df3f1.
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index 1d3f6628ee6c8bd24b56b7f1cacc817c0d62bb1d..e481a72754506c49f1ca7c2991c0f442f8cc8f70 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -2,7 +2,7 @@
+ 
+   DW EQoS device tree binding driver
+ 
+-  Copyright (c) 2019-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++  SPDX-FileCopyrightText: Copyright (c) 2019-2023 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ 
+   SPDX-License-Identifier: BSD-2-Clause-Patent
+ 
+@@ -47,7 +47,8 @@ NVIDIA_DEVICE_DISCOVERY_CONFIG  gDeviceDiscoverDriverConfig = {
+   .AutoEnableClocks                = TRUE,
+   .AutoResetModule                 = TRUE,
+   .SkipEdkiiNondiscoverableInstall = TRUE,
+-  .DirectEnumerationSupport        = TRUE
++  .DirectEnumerationSupport        = TRUE,
++  .ThreadedDeviceStart             = TRUE
+ };
+ 
+ STATIC
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyDxeUtil.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyDxeUtil.c
+index b647c512cbfbe3292021acf952b80355c147871c..b930a9ab7674501d1c06064370e0675ec804a578 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyDxeUtil.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyDxeUtil.c
+@@ -3,7 +3,7 @@
+   Copyright (c) 2011 - 2019, Intel Corporaton. All rights reserved.
+   Copyright (c) 2012 - 2014, ARM Limited. All rights reserved.
+   Copyright (c) 2004 - 2010, Intel Corporation. All rights reserved.
+-  Copyright (c) 2020 - 2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++  SPDX-FileCopyrightText: Copyright (c) 2020 - 2023 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ 
+   SPDX-License-Identifier: BSD-2-Clause-Patent
+ 
+@@ -50,7 +50,7 @@ PhyReset (
+     return Status;
+   }
+ 
+-  MicroSecondDelay (PhyDriver->ResetDelay);
++  DeviceDiscoveryThreadMicroSecondDelay (PhyDriver->ResetDelay);
+ 
+   Status = GpioProtocol->Set (GpioProtocol, PhyDriver->ResetPin, PhyDriver->ResetMode1);
+   if (EFI_ERROR (Status)) {
+@@ -58,7 +58,7 @@ PhyReset (
+     return Status;
+   }
+ 
+-  MicroSecondDelay (PhyDriver->PostResetDelay);
++  DeviceDiscoveryThreadMicroSecondDelay (PhyDriver->PostResetDelay);
+   return PhySoftReset (PhyDriver);
+ }
+ 
+@@ -78,7 +78,7 @@ PhyRead (
+       (PhyDriver->PhyPageSelRegister != 0))
+   {
+     osi_write_phy_reg (PhyDriver->MacDriver->osi_core, PhyDriver->PhyAddress, PhyDriver->PhyPageSelRegister, Page);
+-    MicroSecondDelay (PHY_PAGE_SWITCH_DELAY_USEC);
++    DeviceDiscoveryThreadMicroSecondDelay (PHY_PAGE_SWITCH_DELAY_USEC);
+     PhyDriver->PhyPage = Page;
+   }
+ 
+@@ -115,7 +115,7 @@ PhyWrite (
+       (PhyDriver->PhyPageSelRegister != 0))
+   {
+     osi_write_phy_reg (PhyDriver->MacDriver->osi_core, PhyDriver->PhyAddress, PhyDriver->PhyPageSelRegister, Page);
+-    MicroSecondDelay (PHY_PAGE_SWITCH_DELAY_USEC);
++    DeviceDiscoveryThreadMicroSecondDelay (PHY_PAGE_SWITCH_DELAY_USEC);
+     PhyDriver->PhyPage = Page;
+   }
+ 
+@@ -168,7 +168,7 @@ PhySoftReset (
+       break;
+     }
+ 
+-    MicroSecondDelay (1);
++    DeviceDiscoveryThreadMicroSecondDelay (1);
+   } while (TimeOut++ < PHY_TIMEOUT);
+ 
+   if (TimeOut >= PHY_TIMEOUT) {
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osd.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osd.c
+index d456840442048c68ed70ad20c45898d671c23a0b..f6d72b15d207e26f9600efa6d763b6f1810f6d48 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osd.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osd.c
+@@ -10,6 +10,7 @@
+ #include <Library/BaseLib.h>
+ #include <Library/DebugLib.h>
+ #include <Library/TimerLib.h>
++#include <Library/DeviceDiscoveryDriverLib.h>
+ #include <Library/BaseMemoryLib.h>
+ 
+ /**
+@@ -24,7 +25,7 @@ osd_usleep_range (
+   unsigned long  umax
+   )
+ {
+-  MicroSecondDelay (umin);
++  DeviceDiscoveryThreadMicroSecondDelay (umin);
+ }
+ 
+ /**
+@@ -37,7 +38,7 @@ osd_msleep (
+   unsigned int  msec
+   )
+ {
+-  MicroSecondDelay (((unsigned long)msec) * 1000);
++  DeviceDiscoveryThreadMicroSecondDelay (((unsigned long)msec) * 1000);
+ }
+ 
+ /**
+@@ -50,7 +51,7 @@ osd_udelay (
+   unsigned long  usec
+   )
+ {
+-  MicroSecondDelay (usec);
++  DeviceDiscoveryThreadMicroSecondDelay (usec);
+ }
+ 
+ /**

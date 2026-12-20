@@ -1,0 +1,186 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:20:19 -0500
+Subject: [PATCH] UsbPadCtlDxe: use upstream FdtLib and remove redundant pad
+ setup locals
+
+
+diff --git a/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c b/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c
+index 49cdfbdb..3c9ac26e 100644
+--- a/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c
++++ b/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c
+@@ -20,7 +20,7 @@
+ #include <Protocol/Regulator.h>
+ #include <Protocol/EFuse.h>
+ #include <Protocol/PinMux.h>
+-#include <libfdt.h>
++#include <Library/FdtLib.h>
+ #include "UsbPadCtlPrivate.h"
+ 
+ #define USB2_OTG_PADX_CTL_0(i)  (0x88 + (i) * 0x40)
+@@ -171,11 +171,10 @@ InitUsb2PadX (
+   IN USBPADCTL_DXE_PRIVATE  *Private
+   )
+ {
+-  UINT32              RegData, RpdCtrl, i;
++  UINT32              RegData, i;
+   PADCTL_PLAT_CONFIG  *PlatConfig = &(Private->PlatConfig);
+   PORT_INFO           *Usb2Ports  = PlatConfig->Usb2Ports;
+ 
+-  RpdCtrl = PlatConfig->FuseRpdCtrl;
+ 
+   for (i = 0; i < PlatConfig->NumHsPhys; i++) {
+     /* Enable PADS only for Ports that are enabled in DT */
+@@ -660,19 +659,19 @@ FindUsb2PadClocks (
+   INT32         ClocksLength, Index;
+   UINT32        BpmpPhandle;
+ 
+-  NodeOffset = fdt_subnode_offset (DeviceTreeNode->DeviceTreeBase, DeviceTreeNode->NodeOffset, "pads");
++  NodeOffset = FdtSubnodeOffset (DeviceTreeNode->DeviceTreeBase, DeviceTreeNode->NodeOffset, "pads");
+   if (NodeOffset < 0) {
+     DEBUG ((DEBUG_ERROR, "%a: Couldn't find pads subnode in DT\n", __FUNCTION__));
+     return EFI_UNSUPPORTED;
+   }
+ 
+-  NodeOffset = fdt_subnode_offset (DeviceTreeNode->DeviceTreeBase, NodeOffset, "usb2");
++  NodeOffset = FdtSubnodeOffset (DeviceTreeNode->DeviceTreeBase, NodeOffset, "usb2");
+   if (NodeOffset < 0) {
+     DEBUG ((DEBUG_ERROR, "%a: Couldn't find pads->usb2 subnode in DT\n", __FUNCTION__));
+     return EFI_UNSUPPORTED;
+   }
+ 
+-  ClockIds = fdt_getprop (DeviceTreeNode->DeviceTreeBase, NodeOffset, "clocks", &ClocksLength);
++  ClockIds = FdtGetProp (DeviceTreeNode->DeviceTreeBase, NodeOffset, "clocks", &ClocksLength);
+   if ((ClockIds == 0) || (ClocksLength == 0)) {
+     PlatConfig->NumUsb2Clocks = 0;
+     DEBUG ((DEBUG_ERROR, "%a: Couldn't find usb2 pad's clocks property in DT\n", __FUNCTION__));
+@@ -709,7 +708,6 @@ InitPlatInfo194 (
+   CONST VOID  *Property  = NULL;
+   BOOLEAN     PortsFound = FALSE;
+   CHAR8       Name[7];
+-  UINTN       CharCount;
+ 
+   Ports = AllocateZeroPool ((PlatConfig->NumHsPhys + PlatConfig->NumSsPhys) * sizeof (PORT_INFO));
+   if (NULL == Ports) {
+@@ -730,7 +728,7 @@ InitPlatInfo194 (
+   }
+ 
+   /* Finding the USB2 Ports that are enabled on the Platform */
+-  PortsOffset = fdt_subnode_offset (DeviceTreeNode->DeviceTreeBase, DeviceTreeNode->NodeOffset, "ports");
++  PortsOffset = FdtSubnodeOffset (DeviceTreeNode->DeviceTreeBase, DeviceTreeNode->NodeOffset, "ports");
+   if (PortsOffset < 0) {
+     DEBUG ((DEBUG_ERROR, "Couldn't find USB Ports\n"));
+     FreePool (Ports);
+@@ -742,13 +740,13 @@ InitPlatInfo194 (
+     /* The Port is disabled by default */
+     Usb2Ports[i].PortEnabled = FALSE;
+ 
+-    CharCount  = AsciiSPrint (Name, sizeof (Name), "usb2-%u", i);
+-    NodeOffset = fdt_subnode_offset (DeviceTreeNode->DeviceTreeBase, PortsOffset, Name);
++    AsciiSPrint (Name, sizeof (Name), "usb2-%u", i);
++    NodeOffset = FdtSubnodeOffset (DeviceTreeNode->DeviceTreeBase, PortsOffset, Name);
+     if (NodeOffset < 0) {
+       continue;
+     }
+ 
+-    Property = fdt_getprop (DeviceTreeNode->DeviceTreeBase, NodeOffset, "status", &PropertySize);
++    Property = FdtGetProp (DeviceTreeNode->DeviceTreeBase, NodeOffset, "status", &PropertySize);
+     if (Property == NULL) {
+       DEBUG ((DEBUG_ERROR, "Couldnt Find the USB Port Status\n"));
+       continue;
+@@ -759,7 +757,7 @@ InitPlatInfo194 (
+       continue;
+     }
+ 
+-    Property = fdt_getprop (DeviceTreeNode->DeviceTreeBase, NodeOffset, "mode", &PropertySize);
++    Property = FdtGetProp (DeviceTreeNode->DeviceTreeBase, NodeOffset, "mode", &PropertySize);
+     if (Property == NULL) {
+       DEBUG ((DEBUG_ERROR, "%a: Couldn't Find the %a Port Mode\n", __FUNCTION__, Name));
+       continue;
+@@ -771,7 +769,7 @@ InitPlatInfo194 (
+     }
+ 
+     /* Now get the VBUS Supply of the Port */
+-    Property = fdt_getprop (DeviceTreeNode->DeviceTreeBase, NodeOffset, "vbus-supply", &PropertySize);
++    Property = FdtGetProp (DeviceTreeNode->DeviceTreeBase, NodeOffset, "vbus-supply", &PropertySize);
+     if ((Property != NULL) && (PropertySize == sizeof (UINT32))) {
+       Usb2Ports[i].VbusSupply = SwapBytes32 (*(UINT32 *)Property);
+     } else {
+@@ -780,7 +778,7 @@ InitPlatInfo194 (
+     }
+ 
+     /* Check if OverCurrent Handling is Enabled on Port */
+-    Property = fdt_getprop (DeviceTreeNode->DeviceTreeBase, NodeOffset, "nvidia,oc-pin", &PropertySize);
++    Property = FdtGetProp (DeviceTreeNode->DeviceTreeBase, NodeOffset, "nvidia,oc-pin", &PropertySize);
+     if ((Property != NULL) && (PropertySize == sizeof (UINT32))) {
+       Usb2Ports[i].OcPin     = SwapBytes32 (*(UINT32 *)Property);
+       Usb2Ports[i].OcEnabled = TRUE;
+@@ -798,13 +796,13 @@ InitPlatInfo194 (
+     /* The Port is disabled by default */
+     Usb3Ports[i].PortEnabled = FALSE;
+ 
+-    CharCount  = AsciiSPrint (Name, sizeof (Name), "usb3-%u", i);
+-    NodeOffset = fdt_subnode_offset (DeviceTreeNode->DeviceTreeBase, PortsOffset, Name);
++    AsciiSPrint (Name, sizeof (Name), "usb3-%u", i);
++    NodeOffset = FdtSubnodeOffset (DeviceTreeNode->DeviceTreeBase, PortsOffset, Name);
+     if (NodeOffset < 0) {
+       continue;
+     }
+ 
+-    Property = fdt_getprop (DeviceTreeNode->DeviceTreeBase, NodeOffset, "status", &PropertySize);
++    Property = FdtGetProp (DeviceTreeNode->DeviceTreeBase, NodeOffset, "status", &PropertySize);
+     if (Property == NULL) {
+       DEBUG ((DEBUG_ERROR, "%a: Couldnt Find the %a Port Status\n", __FUNCTION__, Name));
+       continue;
+@@ -820,7 +818,7 @@ InitPlatInfo194 (
+      * together on same port and Vbus-supply for the port is provided through the USB2 Companion
+      * Port's DT Entry
+      */
+-    Property = fdt_getprop (DeviceTreeNode->DeviceTreeBase, NodeOffset, "nvidia,usb2-companion", &PropertySize);
++    Property = FdtGetProp (DeviceTreeNode->DeviceTreeBase, NodeOffset, "nvidia,usb2-companion", &PropertySize);
+     if ((Property != NULL) && (PropertySize == sizeof (UINT32))) {
+       Usb3Ports[i].CompanionPort = SwapBytes32 (*(UINT32 *)Property);
+ 
+diff --git a/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra234.c b/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra234.c
+index 8ae74abf..d2a34825 100644
+--- a/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra234.c
++++ b/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra234.c
+@@ -217,11 +217,10 @@ InitUsb2PadX (
+   IN USBPADCTL_DXE_PRIVATE  *Private
+   )
+ {
+-  UINT32              RegData, RpdCtrl, i;
++  UINT32              RegData, i;
+   PADCTL_PLAT_CONFIG  *PlatConfig = &(Private->PlatConfig);
+   PORT_INFO           *Usb2Ports  = PlatConfig->Usb2Ports;
+ 
+-  RpdCtrl = PlatConfig->FuseRpdCtrl;
+ 
+   for (i = 0; i < PlatConfig->NumHsPhys; i++) {
+     /* Enable PADS only for Ports that are enabled in DT */
+@@ -795,7 +794,6 @@ InitPlatInfo234 (
+   CONST VOID          *Property  = NULL;
+   BOOLEAN             PortsFound = FALSE;
+   CHAR8               Name[7];
+-  UINTN               CharCount;
+   PADCTL_PLAT_CONFIG  *PlatConfig = &Private->PlatConfig;
+ 
+   Ports = AllocateZeroPool ((PlatConfig->NumHsPhys + PlatConfig->NumSsPhys) * sizeof (PORT_INFO));
+@@ -831,7 +829,7 @@ InitPlatInfo234 (
+     Usb2Ports[i].PortEnabled = FALSE;
+     Usb2Ports[i].VbusSupply  = VBUS_SUPPLY_INVALID;
+ 
+-    CharCount  = AsciiSPrint (Name, sizeof (Name), "usb2-%u", i);
++    AsciiSPrint (Name, sizeof (Name), "usb2-%u", i);
+     NodeOffset = FdtSubnodeOffset (DeviceTreeNode->DeviceTreeBase, PortsOffset, Name);
+     if (NodeOffset < 0) {
+       continue;
+@@ -886,7 +884,7 @@ InitPlatInfo234 (
+     /* The Port is disabled by default */
+     Usb3Ports[i].PortEnabled = FALSE;
+ 
+-    CharCount  = AsciiSPrint (Name, sizeof (Name), "usb3-%u", i);
++    AsciiSPrint (Name, sizeof (Name), "usb3-%u", i);
+     NodeOffset = FdtSubnodeOffset (DeviceTreeNode->DeviceTreeBase, PortsOffset, Name);
+     if (NodeOffset < 0) {
+       continue;

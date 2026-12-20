@@ -1,0 +1,248 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:12:17 -0500
+Subject: [PATCH] PcieDWControllerDxe: port T194 link and sideband setup after
+ R39 discovery
+
+Adapt the T194 paths removed in 8b80341e. Keep the R39 cooperative delay after DT parsing. Do not publish an ECAM interface for Xavier.
+
+diff --git a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+index c7cb56c6..0d88eb1d 100644
+--- a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+@@ -47,12 +47,14 @@
+ 
+ #include "PcieControllerDt.h"
+ #include "PcieControllerPrivate.h"
++#include <T194/T194Definitions.h>
+ #include <T234/T234Definitions.h>
+ 
+ STATIC EFI_EVENT  mFdtTableEvent;
+ STATIC EFI_EVENT  mReadyToBootEvent;
+ 
+ NVIDIA_COMPATIBILITY_MAPPING  gDeviceCompatibilityMap[] = {
++  { "nvidia,tegra194-pcie", &gNVIDIANonDiscoverableT194PcieDeviceGuid },
+   { "nvidia,tegra234-pcie", &gNVIDIANonDiscoverableT234PcieDeviceGuid },
+   { NULL,                   NULL                                      }
+ };
+@@ -123,6 +125,7 @@ CHAR8  CoreResetNames[][PCIE_CLOCK_RESET_NAME_LENGTH] = {
+ struct cmd_uphy_pcie_controller_state_request {
+   /*
+    * @brief PCIE controller number
++   * Valid numbers for T194: 0, 1, 2, 3, 4
+    * Valid numbers for T234: 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+    */
+   UINT8    pcie_controller;
+@@ -297,6 +300,9 @@ config_gen3_gen4_eq_presets (
+ 
+   val  = MmioRead32 (Private->DbiBase + GEN3_EQ_CONTROL_OFF);
+   val &= ~GEN3_EQ_CONTROL_OFF_PSET_REQ_VEC_MASK;
++  if (Private->IsT194) {
++    val |= (0x360 << GEN3_EQ_CONTROL_OFF_PSET_REQ_VEC_SHIFT);
++  }
+ 
+   if (Private->IsT234) {
+     val |= (0x340 << GEN3_EQ_CONTROL_OFF_PSET_REQ_VEC_SHIFT);
+@@ -310,6 +316,36 @@ config_gen3_gen4_eq_presets (
+   MmioWrite32 (Private->DbiBase + GEN3_RELATED_OFF, val);
+ }
+ 
++STATIC
++VOID
++ConfigureSidebandSignals (
++  IN PCIE_CONTROLLER_PRIVATE  *Private
++  )
++{
++  NVIDIA_PINMUX_PROTOCOL  *mPmux = NULL;
++  UINT32                  RegVal;
++  EFI_STATUS              Status = EFI_SUCCESS;
++
++  Status = gBS->LocateProtocol (
++                  &gNVIDIAPinMuxProtocolGuid,
++                  NULL,
++                  (VOID **)&mPmux
++                  );
++  if (EFI_ERROR (Status) || (mPmux == NULL)) {
++    DEBUG ((
++      DEBUG_ERROR,
++      "%a: Couldn't get gNVIDIAPinMuxProtocolGuid Handle: %r\n",
++      __FUNCTION__,
++      Status
++      ));
++    return;
++  }
++
++  mPmux->ReadReg (mPmux, PADCTL_PEX_RST, &RegVal);
++  RegVal &= ~PADCTL_PEX_RST_E_INPUT;
++  mPmux->WriteReg (mPmux, PADCTL_PEX_RST, RegVal);
++}
++
+ STATIC
+ VOID
+ AtuWrite (
+@@ -663,6 +699,9 @@ PrepareHost (
+   /* Configure Gen2+ N_FTS */
+   val  = MmioRead32 (Private->DbiBase + PORT_LOGIC_GEN2_CTRL);
+   val &= ~FTS_MASK;
++  if (Private->IsT194) {
++    val |= 52;
++  }
+ 
+   if (Private->IsT234) {
+     val |= 80;
+@@ -1294,14 +1333,16 @@ UninitializeController (
+     return Status;
+   }
+ 
+-  if (PcdGetBool (PcdBPMPPCIeControllerEnable)) {
+-    Status = BpmpProcessSetCtrlState (Private->BpmpIpcProtocol, Private->BpmpPhandle, Private->CtrlId, 0);
+-    if (EFI_ERROR (Status)) {
+-      DEBUG ((DEBUG_ERROR, "Failed to disable Controller-%u\n", Private->CtrlId));
+-      return Status;
+-    }
++  if (!((Private->CtrlId == 5) && Private->IsT194)) {
++    if (PcdGetBool (PcdBPMPPCIeControllerEnable)) {
++      Status = BpmpProcessSetCtrlState (Private->BpmpIpcProtocol, Private->BpmpPhandle, Private->CtrlId, 0);
++      if (EFI_ERROR (Status)) {
++        DEBUG ((DEBUG_ERROR, "Failed to disable Controller-%u\n", Private->CtrlId));
++        return Status;
++      }
+ 
+-    DEBUG ((DEBUG_INFO, "Disabled Controller-%u through BPMP-FW\n", Private->CtrlId));
++      DEBUG ((DEBUG_INFO, "Disabled Controller-%u through BPMP-FW\n", Private->CtrlId));
++    }
+   }
+ 
+   /* Assert powergate nodes */
+@@ -1699,6 +1740,8 @@ DeviceDiscoveryNotify (
+       ChipID = TegraGetChipID ();
+       if (ChipID == T234_CHIP_ID) {
+         Private->IsT234 = TRUE;
++      } else if (ChipID == T194_CHIP_ID) {
++        Private->IsT194 = TRUE;
+       }
+ 
+       Private->ControllerHandle = ControllerHandle;
+@@ -1932,12 +1975,12 @@ DeviceDiscoveryNotify (
+         Private->EnableSRNS = FALSE;
+       }
+ 
+-      if (NULL != FdtGetProperty (
++      if (!Private->IsT194 && (NULL != FdtGetProperty (
+                     DeviceTreeNode->DeviceTreeBase,
+                     DeviceTreeNode->NodeOffset,
+                     "nvidia,enable-ext-refclk",
+                     NULL
+-                    ))
++                    )))
+       {
+         Private->EnableExtREFCLK = TRUE;
+       } else {
+@@ -2106,22 +2149,26 @@ DeviceDiscoveryNotify (
+       /* Spec defined T_PVPERL delay (100ms) after enabling power to the slot */
+       DeviceDiscoveryThreadMicroSecondDelay (100000);
+ 
+-      Status = gBS->LocateProtocol (&gNVIDIABpmpIpcProtocolGuid, NULL, (VOID **)&Private->BpmpIpcProtocol);
+-      if (EFI_ERROR (Status)) {
+-        DEBUG ((DEBUG_ERROR, "Failed to get BPMP-FW handle\n"));
+-        Status = EFI_NOT_READY;
+-        goto ErrorExit;
+-      }
+-
+-      if (PcdGetBool (PcdBPMPPCIeControllerEnable)) {
+-        Status = BpmpProcessSetCtrlState (Private->BpmpIpcProtocol, Private->BpmpPhandle, Private->CtrlId, 1);
++      if (Private->IsT194 && (Private->CtrlId == 5)) {
++        ConfigureSidebandSignals (Private);
++      } else {
++        Status = gBS->LocateProtocol (&gNVIDIABpmpIpcProtocolGuid, NULL, (VOID **)&Private->BpmpIpcProtocol);
+         if (EFI_ERROR (Status)) {
+-          DEBUG ((DEBUG_ERROR, "Failed to Enable Controller-%u\n", Private->CtrlId));
++          DEBUG ((DEBUG_ERROR, "Failed to get BPMP-FW handle\n"));
+           Status = EFI_NOT_READY;
+           goto ErrorExit;
+         }
+ 
+-        DEBUG ((DEBUG_INFO, "Enabled Controller-%u through BPMP-FW\n", Private->CtrlId));
++        if (PcdGetBool (PcdBPMPPCIeControllerEnable)) {
++          Status = BpmpProcessSetCtrlState (Private->BpmpIpcProtocol, Private->BpmpPhandle, Private->CtrlId, 1);
++          if (EFI_ERROR (Status)) {
++            DEBUG ((DEBUG_ERROR, "Failed to Enable Controller-%u\n", Private->CtrlId));
++            Status = EFI_NOT_READY;
++            goto ErrorExit;
++          }
++
++          DEBUG ((DEBUG_INFO, "Enabled Controller-%u through BPMP-FW\n", Private->CtrlId));
++        }
+       }
+ 
+       Status = InitializeController (Private, ControllerHandle);
+@@ -2265,7 +2312,10 @@ DeviceDiscoveryNotify (
+       }
+ 
+       Private->ConfigSpaceInfo.PciSegmentGroupNumber = Private->PcieRootBridgeConfigurationIo.SegmentNumber;
+-      if (Private->IsT234) {
++      if (Private->IsT194) {
++        Private->ConfigSpaceInfo.StartBusNumber = T194_PCIE_BUS_MIN;
++        Private->ConfigSpaceInfo.EndBusNumber   = T194_PCIE_BUS_MAX;
++      } else if (Private->IsT234) {
+         Private->ConfigSpaceInfo.StartBusNumber = T234_PCIE_BUS_MIN;
+         Private->ConfigSpaceInfo.EndBusNumber   = T234_PCIE_BUS_MAX;
+       } else {
+@@ -2312,6 +2362,8 @@ DeviceDiscoveryNotify (
+         Index++;
+       }
+ 
++      // T194 has no ECAM. Do not advertise an ACPI PCI configuration interface.
++      // A NULL trailing GUID terminates the list after the shared interfaces.
+       Status = gBS->InstallMultipleProtocolInterfaces (
+                       &ControllerHandle,
+                       &gNVIDIAPciHostBridgeProtocolGuid,
+@@ -2320,11 +2372,10 @@ DeviceDiscoveryNotify (
+                       &Private->PcieRootBridgeConfigurationIo,
+                       &gNVIDIAConfigurationManagerDataObjectGuid,
+                       &Private->RepoInfo,
+-                      &gNVIDIAPciConfigurationDataProtocolGuid,
++                      Private->IsT194 ? NULL : &gNVIDIAPciConfigurationDataProtocolGuid,
+                       &Private->ConfigSpaceInfo,
+                       NULL
+                       );
+-
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "%a: Unable to install root bridge info (%r)\r\n", __FUNCTION__, Status));
+       }
+diff --git a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.inf b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.inf
+index f757b3a3..8dcf6b09 100644
+--- a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.inf
++++ b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.inf
+@@ -70,6 +70,7 @@
+   gNVIDIAPciConfigurationDataProtocolGuid
+ 
+ [Guids]
++  gNVIDIANonDiscoverableT194PcieDeviceGuid
+   gNVIDIANonDiscoverableT234PcieDeviceGuid
+   gNVIDIAKernelCmdLineUpdateGuid
+   gEfiEventExitBootServicesGuid
+diff --git a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerPrivate.h b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerPrivate.h
+index 7e1b7314..74599355 100644
+--- a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerPrivate.h
++++ b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerPrivate.h
+@@ -65,6 +65,7 @@ typedef struct {
+   UINT32                                              PcieCapOffset;
+   UINT32                                              ASPML1SSCapOffset;
+   BOOLEAN                                             LinkUp;
++  BOOLEAN                                             IsT194;
+   BOOLEAN                                             IsT234;
+   BOOLEAN                                             EnableSRNS;
+   BOOLEAN                                             EnableExtREFCLK;
+diff --git a/Silicon/NVIDIA/NVIDIA.dec b/Silicon/NVIDIA/NVIDIA.dec
+index b46ef775..c44e5c69 100644
+--- a/Silicon/NVIDIA/NVIDIA.dec
++++ b/Silicon/NVIDIA/NVIDIA.dec
+@@ -32,6 +32,7 @@
+   Test/Mock/Include
+ 
+ [Guids.common]
++  gNVIDIANonDiscoverableT194PcieDeviceGuid    = { 0xc1a8204a, 0xd79d, 0x42cc, { 0xa4, 0x60, 0x79, 0x8c, 0xf4, 0xab, 0x0a, 0xba } }
+   gNVIDIANonDiscoverableT194UsbPadDeviceGuid    = { 0x35717227, 0x85be, 0x47c9, { 0x98, 0x59, 0x0d, 0x5a, 0xc0, 0xda, 0x14, 0x0b } }
+   gNVIDIANonDiscoverableT194GpioDeviceGuid     = { 0x294a3144, 0x5e39, 0x4088, { 0xbd, 0x40, 0x8e, 0x49, 0xe0, 0x9e, 0x9c, 0x3d } }
+   gNVIDIANonDiscoverableT194GpioAonDeviceGuid  = { 0x05da980e, 0x7855, 0x4275, { 0xb5, 0x31, 0x27, 0xdd, 0x4f, 0x41, 0xe9, 0xc7 } }

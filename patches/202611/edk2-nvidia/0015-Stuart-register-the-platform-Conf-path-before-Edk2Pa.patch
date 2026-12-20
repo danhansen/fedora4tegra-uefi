@@ -1,0 +1,42 @@
+From 42e2d0cd7147d85732cd08840fa106f40caee2ac Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 17:42:23 -0500
+Subject: [PATCH] Stuart: register the platform Conf path before Edk2Path
+ validation
+
+Adapted from NVIDIA uefi-202609.0 for the R35 settings manager.
+
+diff --git a/Silicon/NVIDIA/edk2nv/stuart/builder.py b/Silicon/NVIDIA/edk2nv/stuart/builder.py
+index a1577931acfd65b2cb62836f7562a520720d0bc6..8c487a117678c48538e2921d4e2b103e7e300048 100644
+--- a/Silicon/NVIDIA/edk2nv/stuart/builder.py
++++ b/Silicon/NVIDIA/edk2nv/stuart/builder.py
+@@ -74,11 +74,6 @@ class NVIDIAPlatformBuilder(UefiBuilder):
+ 
+         ConfMgmt.populate_conf_dir = hooked_populate_conf_dir
+ 
+-        # Add this Conf directory to UefiBuilder's search path.  When it's
+-        # looking for "Conf/target.txt", for example, it will look in each of
+-        # these directories.
+-        self.mws.PACKAGES_PATH.append(confdir_name)
+-
+         # Stuart doesn't look for "<search_path>/target.txt", but looks for
+         # "<search_path>/Conf/target.txt" instead.  Rather than add another
+         # "Conf" to our path, we'll no-op it with a symlink.
+diff --git a/Silicon/NVIDIA/edk2nv/stuart/settings.py b/Silicon/NVIDIA/edk2nv/stuart/settings.py
+index f20b40686ad959e91a3d6cbac220f380aee97c18..f65e2bebc19bab0594c07048c3dc689fd3f2773b 100644
+--- a/Silicon/NVIDIA/edk2nv/stuart/settings.py
++++ b/Silicon/NVIDIA/edk2nv/stuart/settings.py
+@@ -318,6 +318,13 @@ class NVIDIASettingsManager(AbstractNVIDIASettingsManager,
+         '''
+         return self._target
+ 
++    def GetPackagesPath(self):
++        paths = super().GetPackagesPath()
++        # Current Stuart validates paths before invoking SetPlatformEnv.
++        conf = self.GetConfDirName()
++        (Path(self.GetWorkspaceRoot()) / conf).mkdir(parents=True, exist_ok=True)
++        return paths + [conf]
++
+     def GetConfDirName(self):
+         ''' Return the name of the Conf directory.
+ 

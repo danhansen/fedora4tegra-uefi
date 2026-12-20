@@ -1,0 +1,167 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 08:57:26 -0500
+Subject: [PATCH] TegraPlatformInit: read the GICv2 CPU interface from Xavier
+ DT register pairs
+
+
+diff --git a/Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.c b/Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.c
+index e0fbdebf..4cfc30e2 100644
+--- a/Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.c
++++ b/Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.c
+@@ -522,99 +522,54 @@ STATIC
+ VOID
+ EFIAPI
+ SetGicInfoPcdsFromDtb (
+-  IN UINTN  ChipID
++  VOID
+   )
+ {
+-  UINT32                            NumGicControllers;
+-  UINT32                            GicHandle;
+-  TEGRA_GIC_INFO                    *GicInfo;
++  TEGRA_GIC_INFO                    GicInfo;
++  CONST CHAR8                       *Compatible[3];
++  INT32                             Node;
+   EFI_STATUS                        Status;
+-  NVIDIA_DEVICE_TREE_REGISTER_DATA  *RegisterData;
+-  UINT32                            RegisterSize;
+-
+-  GicHandle    = 0;
+-  Status       = EFI_SUCCESS;
+-  RegisterData = NULL;
+-  GicInfo      = NULL;
+-
+-  GicInfo = (TEGRA_GIC_INFO *)AllocatePool (sizeof (TEGRA_GIC_INFO));
+-  if (GicInfo == NULL) {
+-    Status = EFI_OUT_OF_RESOURCES;
+-    goto Exit;
+-  }
+-
+-  if (!GetGicInfo (GicInfo)) {
+-    Status = DEBUG_ERROR;
+-    goto Exit;
+-  }
+-
+-  // To set PCDs, begin with a single GIC controller in the DT
+-  NumGicControllers = 1;
++  NVIDIA_DEVICE_TREE_REGISTER_DATA  *Registers;
++  UINT32                            Count;
+ 
+-  // Obtain Gic Handle Info
+-  Status = GetMatchingEnabledDeviceTreeNodes (GicInfo->GicCompatString, &GicHandle, &NumGicControllers);
+-  if (Status == EFI_NOT_FOUND) {
+-    DEBUG ((DEBUG_INFO, "No GIC controllers found %r\r\n", Status));
+-    goto Exit;
++  if (!GetGicInfo (&GicInfo)) {
++    return;
+   }
+ 
+-  // Obtain Register Info using the Gic Handle
+-  RegisterSize = 0;
+-  Status       = GetDeviceTreeRegisters (GicHandle, RegisterData, &RegisterSize);
+-  if (Status == EFI_BUFFER_TOO_SMALL) {
+-    if (RegisterData != NULL) {
+-      Status = EFI_OUT_OF_RESOURCES;
+-      goto Exit;
+-    }
+-
+-    RegisterData = (NVIDIA_DEVICE_TREE_REGISTER_DATA *)AllocatePool (sizeof (NVIDIA_DEVICE_TREE_REGISTER_DATA) * RegisterSize);
+-    if (RegisterData == NULL) {
+-      Status = EFI_OUT_OF_RESOURCES;
+-      goto Exit;
+-    }
+-
+-    Status = GetDeviceTreeRegisters (GicHandle, RegisterData, &RegisterSize);
+-    if (EFI_ERROR (Status)) {
+-      goto Exit;
+-    }
+-  } else if (EFI_ERROR (Status)) {
+-    goto Exit;
++  // T194 BSP trees use cortex-a15-gic; also accept the GIC-400 binding.
++  Compatible[0] = GicInfo.GicCompatString;
++  Compatible[1] = (GicInfo.Version == 2) ? "arm,gic-400" : NULL;
++  Compatible[2] = NULL;
++  Node          = -1;
++  Status        = DeviceTreeGetNextCompatibleNode (Compatible, &Node);
++  if (EFI_ERROR (Status)) {
++    return;
+   }
+ 
+-  if (RegisterData == NULL) {
+-    ASSERT (FALSE);
+-    Status = EFI_OUT_OF_RESOURCES;
+-    goto Exit;
++  Count  = 0;
++  Status = DeviceTreeGetRegisters (Node, NULL, &Count);
++  if ((Status != EFI_BUFFER_TOO_SMALL) || (Count < 2)) {
++    DEBUG ((DEBUG_ERROR, "%a: missing GIC register ranges\n", __FUNCTION__));
++    return;
+   }
+ 
+-  // RegisterData[0] has Gic Distributor Base and Size
+-  PcdSet64S (PcdGicDistributorBase, RegisterData[0].BaseAddress);
+-
+-  // RegisterData[1] has GIC Redistributor Base and Size
+-  PcdSet64S (PcdGicRedistributorsBase, RegisterData[1].BaseAddress);
+-
+-  // RegisterData[2] has GicH Base and Size
+-  // RegisterData[3] has GicV Base and Size
+-
+-  DEBUG ((
+-    DEBUG_INFO,
+-    "Found GIC distributor and (re)distributor Base @ 0x%Lx (0x%Lx)\n",
+-    PcdGet64 (PcdGicDistributorBase),
+-    PcdGet64 (PcdGicRedistributorsBase)
+-    ));
+-
+-Exit:
+-  if (RegisterData != NULL) {
+-    FreePool (RegisterData);
+-    RegisterData = NULL;
++  Registers = AllocatePool (Count * sizeof (*Registers));
++  if (Registers == NULL) {
++    return;
+   }
+ 
+-  if (GicInfo != NULL) {
+-    FreePool (GicInfo);
+-    GicInfo = NULL;
++  Status = DeviceTreeGetRegisters (Node, Registers, &Count);
++  if (!EFI_ERROR (Status) && (Count >= 2)) {
++    // The second range is the CPU interface on GICv2, not a redistributor.
++    PcdSet64S (PcdGicDistributorBase, Registers[0].BaseAddress);
++    if (GicInfo.Version == 2) {
++      PcdSet64S (PcdGicInterruptInterfaceBase, Registers[1].BaseAddress);
++    } else {
++      PcdSet64S (PcdGicRedistributorsBase, Registers[1].BaseAddress);
++    }
+   }
+ 
+-  return;
++  FreePool (Registers);
+ }
+ 
+ /**
+@@ -749,7 +704,7 @@ TegraPlatformInitialize (
+ 
+   // Set Pcds
+   PcdSet32S (PcdTegraMaxSockets, PlatformResourceInfo->MaxPossibleSockets);
+-  SetGicInfoPcdsFromDtb (ChipID);
++  SetGicInfoPcdsFromDtb ();
+ 
+   Status = FloorSweepDtb (DtbBase);
+   if (EFI_ERROR (Status)) {
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c b/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
+index 43ab42fe..b50e959b 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
+@@ -806,7 +806,7 @@ GetGicInfo (
+   OUT TEGRA_GIC_INFO  *GicInfo
+   )
+ {
+-  GicInfo->GicCompatString = "arm,gic-400";
++  GicInfo->GicCompatString = "arm,cortex-a15-gic";
+   GicInfo->ItsCompatString = "";
+   GicInfo->Version         = 2;
+   return TRUE;

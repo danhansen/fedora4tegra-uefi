@@ -1,0 +1,117 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:05:27 -0500
+Subject: [PATCH] T194: populate physical core bitmap from NVG logical CPU
+ mappings
+
+
+diff --git a/Silicon/NVIDIA/Include/Library/NvgLib.h b/Silicon/NVIDIA/Include/Library/NvgLib.h
+index 2a8835b8..5ea9ee80 100644
+--- a/Silicon/NVIDIA/Include/Library/NvgLib.h
++++ b/Silicon/NVIDIA/Include/Library/NvgLib.h
+@@ -42,14 +42,5 @@ NvgConvertCpuLogicalToMpidr (
+   OUT UINT64  *Mpidr
+   );
+ 
+-/**
+-  Fills in bit map of enabled cores
+-
+-**/
+-EFI_STATUS
+-EFIAPI
+-NvgGetEnabledCoresBitMap (
+-  IN  UINT64  *EnabledCoresBitMap
+-  );
+ 
+ #endif
+diff --git a/Silicon/NVIDIA/Library/NvgLib/NvgLib.c b/Silicon/NVIDIA/Library/NvgLib/NvgLib.c
+index 15e7e892..1cd77be5 100644
+--- a/Silicon/NVIDIA/Library/NvgLib/NvgLib.c
++++ b/Silicon/NVIDIA/Library/NvgLib/NvgLib.c
+@@ -93,22 +93,3 @@ NvgConvertCpuLogicalToMpidr (
+   return EFI_SUCCESS;
+ }
+ 
+-/**
+-  Fills in bit map of enabled cores
+-
+-**/
+-EFI_STATUS
+-EFIAPI
+-NvgGetEnabledCoresBitMap (
+-  IN  UINT64  *EnabledCoresBitMap
+-  )
+-{
+-  UINTN  CpuCount;
+-
+-  CpuCount = NvgGetNumberOfEnabledCpuCores ();
+-  ASSERT (CpuCount < TEGRA_NVG_NUM_CORES_MAX);
+-
+-  EnabledCoresBitMap[0] = (1ULL << CpuCount) - 1;
+-
+-  return EFI_SUCCESS;
+-}
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c b/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
+index d33325cc..63c34a15 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
+@@ -9,6 +9,7 @@
+ #include <Uefi.h>
+ #include <Pi/PiMultiPhase.h>
+ 
++#include <Library/ArmLib.h>
+ #include <Library/BaseMemoryLib.h>
+ #include <Library/DramCarveoutLib.h>
+ #include <Library/GoldenRegisterLib.h>
+@@ -585,8 +586,50 @@ SocGetEnabledCoresBitMap (
+   IN OUT SOC_CORE_BITMAP_INFO  *SocCoreBitmapInfo
+   )
+ {
++  EFI_STATUS  Status;
++  UINT32      Count;
++  UINT32      Logical;
++  UINT64      Mpidr;
++  UINT32      Core;
++  UINT32      Cluster;
++  UINT32      Index;
++
++  Count = NvgGetNumberOfEnabledCpuCores ();
++  if ((Count == 0) || (Count > SocCoreBitmapInfo->MaxPossibleCoresPerSystem) ||
++      (SocCoreBitmapInfo->MaxPossibleCoresPerSystem > MAX_SUPPORTED_CORES))
++  {
++    return EFI_DEVICE_ERROR;
++  }
++
++  // NVG enumerates logical cores. The R39 bitmap indexes physical cores.
+   SocCoreBitmapInfo->ThreadsPerCore = 1;
+-  return NvgGetEnabledCoresBitMap (SocCoreBitmapInfo->EnabledCoresBitMap);
++  ZeroMem (SocCoreBitmapInfo->EnabledCoresBitMap, sizeof (SocCoreBitmapInfo->EnabledCoresBitMap));
++  for (Logical = 0; Logical < Count; Logical++) {
++    Status = NvgConvertCpuLogicalToMpidr (Logical, &Mpidr);
++    if (EFI_ERROR (Status)) {
++      return Status;
++    }
++
++    Cluster = GET_MPIDR_AFF1 (Mpidr);
++    Core    = GET_MPIDR_AFF0 (Mpidr);
++    if ((GET_MPIDR_AFFINITY_BITS (Mpidr) != GET_MPID (Cluster, Core)) ||
++        (Cluster >= SocCoreBitmapInfo->MaxPossibleClustersPerSystem) ||
++        (Core >= SocCoreBitmapInfo->MaxPossibleCoresPerCluster))
++    {
++      return EFI_DEVICE_ERROR;
++    }
++
++    Index = Cluster * SocCoreBitmapInfo->MaxPossibleCoresPerCluster + Core;
++    if ((Index >= SocCoreBitmapInfo->MaxPossibleCoresPerSystem) ||
++        ((SocCoreBitmapInfo->EnabledCoresBitMap[Index / 64] & LShiftU64 (1, Index % 64)) != 0))
++    {
++      return EFI_DEVICE_ERROR;
++    }
++
++    SocCoreBitmapInfo->EnabledCoresBitMap[Index / 64] |= LShiftU64 (1, Index % 64);
++  }
++
++  return EFI_SUCCESS;
+ }
+ 
+ /**

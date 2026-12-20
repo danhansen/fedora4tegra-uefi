@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:10:19 -0500
+Subject: [PATCH] TegraGpio: register Xavier main and always-on controllers
+
+Restore the relevant part of NVIDIA 8b80341e in reverse on R39.2.2.
+
+diff --git a/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.c b/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.c
+index 851335cd..34799749 100644
+--- a/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.c
++++ b/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.c
+@@ -182,6 +182,8 @@ STATIC CONST GPIO_CONTROLLER  Th500GpioAonControllers[] = {
+ };
+ 
+ NVIDIA_COMPATIBILITY_MAPPING  gDeviceCompatibilityMap[] = {
++  { "nvidia,tegra194-gpio",      &gNVIDIANonDiscoverableT194GpioDeviceGuid     },
++  { "nvidia,tegra194-gpio-aon",  &gNVIDIANonDiscoverableT194GpioAonDeviceGuid  },
+   { "nvidia,tegra234-gpio",      &gNVIDIANonDiscoverableT234GpioDeviceGuid     },
+   { "nvidia,tegra234-gpio-aon",  &gNVIDIANonDiscoverableT234GpioAonDeviceGuid  },
+   { "nvidia,tegra23x-gpio",      &gNVIDIANonDiscoverableT23xGpioDeviceGuid     },
+@@ -576,7 +578,13 @@ DeviceDiscoveryNotify (
+         return Status;
+       }
+ 
+-      if (CompareGuid (Device->Type, &gNVIDIANonDiscoverableT234GpioDeviceGuid)) {
++      if (CompareGuid (Device->Type, &gNVIDIANonDiscoverableT194GpioDeviceGuid)) {
++        mControllerArray[mControllerCount].ControllerCount   = ARRAY_SIZE (Tegra194GpioControllers);
++        mControllerArray[mControllerCount].ControllerDefault = Tegra194GpioControllers;
++      } else if (CompareGuid (Device->Type, &gNVIDIANonDiscoverableT194GpioAonDeviceGuid)) {
++        mControllerArray[mControllerCount].ControllerCount   = ARRAY_SIZE (Tegra194GpioAonControllers);
++        mControllerArray[mControllerCount].ControllerDefault = Tegra194GpioAonControllers;
++      } else if (CompareGuid (Device->Type, &gNVIDIANonDiscoverableT234GpioDeviceGuid)) {
+         mControllerArray[mControllerCount].ControllerCount   = ARRAY_SIZE (Tegra234GpioControllers);
+         mControllerArray[mControllerCount].ControllerDefault = Tegra234GpioControllers;
+       } else if (CompareGuid (Device->Type, &gNVIDIANonDiscoverableT234GpioAonDeviceGuid)) {
+diff --git a/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.inf b/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.inf
+index 81d1b928..0e62ad10 100644
+--- a/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.inf
++++ b/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.inf
+@@ -47,6 +47,8 @@
+   gNVIDIAI2cExpanderPlatformGpioProtocolGuid
+ 
+ [Guids]
++  gNVIDIANonDiscoverableT194GpioDeviceGuid
++  gNVIDIANonDiscoverableT194GpioAonDeviceGuid
+   gNVIDIANonDiscoverableT234GpioDeviceGuid
+   gNVIDIANonDiscoverableT234GpioAonDeviceGuid
+   gNVIDIANonDiscoverableT23xGpioDeviceGuid
+diff --git a/Silicon/NVIDIA/NVIDIA.dec b/Silicon/NVIDIA/NVIDIA.dec
+index b6251e32..b0a12937 100644
+--- a/Silicon/NVIDIA/NVIDIA.dec
++++ b/Silicon/NVIDIA/NVIDIA.dec
+@@ -32,6 +32,8 @@
+   Test/Mock/Include
+ 
+ [Guids.common]
++  gNVIDIANonDiscoverableT194GpioDeviceGuid     = { 0x294a3144, 0x5e39, 0x4088, { 0xbd, 0x40, 0x8e, 0x49, 0xe0, 0x9e, 0x9c, 0x3d } }
++  gNVIDIANonDiscoverableT194GpioAonDeviceGuid  = { 0x05da980e, 0x7855, 0x4275, { 0xb5, 0x31, 0x27, 0xdd, 0x4f, 0x41, 0xe9, 0xc7 } }
+   gNVIDIANonDiscoverableT194SeDeviceGuid = { 0xd686d1c3, 0x8b05, 0x4eb8, { 0x98, 0x61, 0x69, 0x09, 0x0c, 0xd8, 0x06, 0xfa } }
+   gNVIDIATokenSpaceGuid                  = { 0xed3374ef, 0x767b, 0x42fa, { 0xaf, 0x70, 0xdb, 0x52, 0x0a, 0x39, 0x28, 0x22 } }
+   #Guid for public variables

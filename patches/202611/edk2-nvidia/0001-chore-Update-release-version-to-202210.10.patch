@@ -1,0 +1,33 @@
+From 8bae5806a63e5323e44abb8f5e48a5ba8753c0f8 Mon Sep 17 00:00:00 2001
+From: Jake Garver <jake@nvidia.com>
+Date: Mon, 2 Nov 2026 07:05:25 -0800
+Subject: [PATCH] chore: Update release version to 202210.10
+
+Signed-off-by: Jake Garver <jake@nvidia.com>
+
+diff --git a/Platform/NVIDIA/Jetson/PlatformBuild.py b/Platform/NVIDIA/Jetson/PlatformBuild.py
+index 883c3dba87b3e1376c3579ee4e74593242f59442..c479c728f3747147e8ad396153b0ab63e7c88aeb 100644
+--- a/Platform/NVIDIA/Jetson/PlatformBuild.py
++++ b/Platform/NVIDIA/Jetson/PlatformBuild.py
+@@ -20,7 +20,7 @@ class JetsonSettingsManager(NVIDIASettingsManager):
+         return super().GetActiveScopes() + ["jetson"]
+ 
+     def GetFirmwareVersionBase(self):
+-        return "202210.9"
++        return "202210.10"
+ 
+     def GetFirmwareVolume(self):
+         return "FV/UEFI_NS.Fv"
+diff --git a/Platform/NVIDIA/StandaloneMmOptee/PlatformBuild.py b/Platform/NVIDIA/StandaloneMmOptee/PlatformBuild.py
+index 1d01a2f93c12e6ccf494ff5ba361ff1e30016a8a..283d68786e07795474b88bfa480d1da1f1a42c17 100644
+--- a/Platform/NVIDIA/StandaloneMmOptee/PlatformBuild.py
++++ b/Platform/NVIDIA/StandaloneMmOptee/PlatformBuild.py
+@@ -16,7 +16,7 @@ class StandaloneMmOpteeSettingsManager(NVIDIASettingsManager):
+         return "StandaloneMmOptee"
+ 
+     def GetFirmwareVersionBase(self):
+-        return "202210.9"
++        return "202210.10"
+ 
+     def GetFirmwareVolume(self):
+         return "FV/UEFI_MM.Fv"

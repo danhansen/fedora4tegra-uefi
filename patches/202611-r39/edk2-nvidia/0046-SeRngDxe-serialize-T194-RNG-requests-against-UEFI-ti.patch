@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:38:41 -0500
+Subject: [PATCH] SeRngDxe: serialize T194 RNG requests against UEFI timer
+ callbacks
+
+(cherry picked from commit e64fe826642f362b2767d616eb17ba3ed09c3ac1)
+
+diff --git a/Silicon/NVIDIA/Tegra/T194/Drivers/SeRngDxe/SeRngDxe.c b/Silicon/NVIDIA/Tegra/T194/Drivers/SeRngDxe/SeRngDxe.c
+index 338c0571..65a277be 100644
+--- a/Silicon/NVIDIA/Tegra/T194/Drivers/SeRngDxe/SeRngDxe.c
++++ b/Silicon/NVIDIA/Tegra/T194/Drivers/SeRngDxe/SeRngDxe.c
+@@ -142,7 +142,7 @@ ExecuteRng1ControlCommand (
+ **/
+ STATIC
+ EFI_STATUS
+-SeRngRng1GetRandom128 (
++SeRngRng1Generate (
+   IN  NVIDIA_SE_RNG_PROTOCOL  *This,
+   IN  UINT64                  *Buffer
+   )
+@@ -234,6 +234,28 @@ SeRngRng1GetRandom128 (
+   return EFI_SUCCESS;
+ }
+ 
++/**
++  Serialize access to RNG1. A network timer may request randomness while
++  another client is between GEN_NOISE and ZEROIZE. Defer event callbacks
++  until the entire hardware transaction has finished, including on error.
++**/
++STATIC
++EFI_STATUS
++EFIAPI
++SeRngRng1GetRandom128 (
++  IN  NVIDIA_SE_RNG_PROTOCOL  *This,
++  IN  UINT64                  *Buffer
++  )
++{
++  EFI_TPL     OldTpl;
++  EFI_STATUS  Status;
++
++  OldTpl = gBS->RaiseTPL (TPL_NOTIFY);
++  Status = SeRngRng1Generate (This, Buffer);
++  gBS->RestoreTPL (OldTpl);
++  return Status;
++}
++
+ /**
+   Callback that will be invoked at various phases of the driver initialization
+ 

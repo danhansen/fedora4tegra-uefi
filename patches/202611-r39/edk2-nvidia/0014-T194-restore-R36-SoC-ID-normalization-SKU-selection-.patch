@@ -1,0 +1,172 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:09:29 -0500
+Subject: [PATCH] T194: restore R36 SoC ID normalization, SKU selection and
+ early CPUBL handoff
+
+
+diff --git a/Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.c b/Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.c
+index 0db052f3..e0fbdebf 100644
+--- a/Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.c
++++ b/Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.c
+@@ -653,7 +653,9 @@ TegraPlatformInitialize (
+   }
+ 
+   if (PlatformType == TEGRA_PLATFORM_SILICON) {
+-    if (ChipID == T234_CHIP_ID) {
++    if (ChipID == T194_CHIP_ID) {
++      LibPcdSetSku (T194_SKU);
++    } else if (ChipID == T234_CHIP_ID) {
+       T234SkuSet = FALSE;
+       Property   = FdtGetProp (DtbBase, 0, "model", &Length);
+       if ((Property != NULL) && (Length != 0)) {
+diff --git a/Silicon/NVIDIA/Include/Library/TegraPlatformInfoLib.h b/Silicon/NVIDIA/Include/Library/TegraPlatformInfoLib.h
+index 30952962..aba6c03a 100644
+--- a/Silicon/NVIDIA/Include/Library/TegraPlatformInfoLib.h
++++ b/Silicon/NVIDIA/Include/Library/TegraPlatformInfoLib.h
+@@ -11,6 +11,7 @@
+ 
+ #define UEFI_DECLARE_ALIGNED(var, size)  var __attribute__ ((aligned (size)))
+ 
++#define T194_CHIP_ID    0x19
+ #define T234_CHIP_ID    0x23
+ #define T234_MAJOR_REV  0x4
+ #define T264_CHIP_ID    0x26
+@@ -21,6 +22,7 @@
+ #define NOR_FLASH_CHIP_SELECT_TH500_SIL     0
+ 
+ // Jetson SKUs
++#define T194_SKU         1
+ #define T234_SKU         2
+ #define T234SLT_SKU      3
+ #define T234_PRESIL_SKU  255
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/PlatformResourceLib.c b/Silicon/NVIDIA/Library/PlatformResourceLib/PlatformResourceLib.c
+index 0dd0ce0b..be88e127 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/PlatformResourceLib.c
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/PlatformResourceLib.c
+@@ -56,6 +56,12 @@ GetCPUBLBaseAddress (
+   ChipID = TegraGetChipID ();
+ 
+   CpuBootloaderAddressLo = (UINTN)MmioRead32 (TegraGetBLInfoLocationAddress (ChipID));
++  if (ChipID == T194_CHIP_ID) {
++    // T194 has one scratch word. Addresses above 4 GiB use 64 KiB units.
++    return (CpuBootloaderAddressLo < TegraGetSystemMemoryBaseAddress (ChipID)) ?
++           (CpuBootloaderAddressLo << 16) : CpuBootloaderAddressLo;
++  }
++
+   CpuBootloaderAddressHi = (UINTN)MmioRead32 (TegraGetBLInfoLocationAddress (ChipID) + sizeof (UINT32));
+   CpuBootloaderAddress   = (CpuBootloaderAddressHi << 32) | CpuBootloaderAddressLo;
+ 
+diff --git a/Silicon/NVIDIA/Library/TegraPlatformInfoLib/AArch64/TegraPlatformInfo.S b/Silicon/NVIDIA/Library/TegraPlatformInfoLib/AArch64/TegraPlatformInfo.S
+index 921187d0..7d2b3d53 100644
+--- a/Silicon/NVIDIA/Library/TegraPlatformInfoLib/AArch64/TegraPlatformInfo.S
++++ b/Silicon/NVIDIA/Library/TegraPlatformInfoLib/AArch64/TegraPlatformInfo.S
+@@ -6,6 +6,7 @@
+ 
+ #include <AsmMacroLib.h>
+ #include <Library/TegraPlatformInfoLib.h>
++#include <T194/T194Definitions.h>
+ #include <T234/T234Definitions.h>
+ #include <TH500/TH500Definitions.h>
+ #include "TegraPlatformInfoLibPrivate.h"
+@@ -14,6 +15,12 @@ ASM_FUNC(TegraGetChipID)
+   MOV64 (x0, SMCCC_ARCH_SOC_ID)
+   MOV64 (x1, SMCCC_ARCH_SOC_ID_GET_SOC_VERSION)
+   smc #0
++  MOV64 (x1, T194_SOC_ID_VERSION_ALT)
++  cmp w0, w1
++  b.ne 1f
++  MOV64 (x0, T194_CHIP_ID)
++  ret
++1:
+   lsr w0, w0, #SOC_ID_VERSION_CHIPID_SHIFT
+   and w0, w0, #SOC_ID_VERSION_CHIPID_MASK
+   ret
+@@ -26,6 +33,11 @@ ASM_FUNC(TegraGetBLCarveoutOffset)
+   mov w1, w0
+   mov x4, x30
+ 
++  cmp w1, #T194_CHIP_ID
++  bne _T234Carveout
++  MOV64 (x0, T194_BL_CARVEOUT_OFFSET)
++  b _ReturnCarveout
++
+ _T234Carveout:
+   cmp w1, #T234_CHIP_ID
+   bne _TH500Carveout
+@@ -69,6 +81,11 @@ _ReturnCarveout:
+   ret
+ 
+ ASM_FUNC(TegraGetBLInfoLocationAddress)
++  cmp w0, #T194_CHIP_ID
++  bne 1f
++  MOV64 (x0, T194_BLINFO_LOCATION_ADDRESS)
++  ret
++1:
+   cmp w0, #T264_CHIP_ID
+   bne _DefaultBLInfoAddr
+   MOV64 (x0, T264_BLINFO_LOCATION_ADDRESS)
+@@ -84,11 +101,21 @@ ASM_FUNC(TegraGetBLCarveoutInfoLocationAddress)
+   mov w0, w1
+   bl TegraGetBLInfoLocationAddress
+   mov x3, x0
++  cmp w1, #T194_CHIP_ID
++  bne 1f
++  ldr w3, [x3]
++  MOV64 (x5, TEGRA_SYSTEM_MEMORY_BASE)
++  cmp x3, x5
++  b.hs 2f
++  lsl x3, x3, #16
++  b 2f
++1:
+   add x5, x3, #4
+   ldr w5, [x5]
+   lsl x5, x5, #32
+   ldr w3, [x3]
+   orr x3, x3, x5
++2:
+   mov w0, w1
+   bl TegraGetBLCarveoutOffset
+   mov x4, x0
+diff --git a/Silicon/NVIDIA/Library/TegraPlatformInfoLib/TegraPlatformInfoLib.c b/Silicon/NVIDIA/Library/TegraPlatformInfoLib/TegraPlatformInfoLib.c
+index 41da3798..6efed376 100644
+--- a/Silicon/NVIDIA/Library/TegraPlatformInfoLib/TegraPlatformInfoLib.c
++++ b/Silicon/NVIDIA/Library/TegraPlatformInfoLib/TegraPlatformInfoLib.c
+@@ -58,15 +58,22 @@ TegraReadSocId (
+   INT32  *SocId
+   )
+ {
++  UINTN  Request;
++
+   if (SocId == NULL) {
+     return EFI_INVALID_PARAMETER;
+   }
+ 
+-  *SocId = ArmCallSmc1 (SMCCC_ARCH_SOC_ID, &SocParam, NULL, NULL);
++  Request = SocParam;
++  *SocId  = ArmCallSmc1 (SMCCC_ARCH_SOC_ID, &Request, NULL, NULL);
+   if (*SocId < 0) {
+     return EFI_DEVICE_ERROR;
+   }
+ 
++  if ((SocParam == SMCCC_ARCH_SOC_ID_GET_SOC_VERSION) && (*SocId == T194_SOC_ID_VERSION_ALT)) {
++    *SocId = T194_SOC_ID_VERSION_FIX;
++  }
++
+   return EFI_SUCCESS;
+ }
+ 
+diff --git a/Silicon/NVIDIA/Library/TegraPlatformInfoLib/TegraPlatformInfoLibPrivate.h b/Silicon/NVIDIA/Library/TegraPlatformInfoLib/TegraPlatformInfoLibPrivate.h
+index c997771c..86187b8d 100644
+--- a/Silicon/NVIDIA/Library/TegraPlatformInfoLib/TegraPlatformInfoLibPrivate.h
++++ b/Silicon/NVIDIA/Library/TegraPlatformInfoLib/TegraPlatformInfoLibPrivate.h
+@@ -29,6 +29,9 @@
+ #define HIDREV_PRE_SI_PLAT_MASK           0xf
+ #define HIDREV_ADDRESS                    (NV_ADDRESS_MAP_MISC_BASE + HIDREV_OFFSET)
+ 
++#define T194_SOC_ID_VERSION_ALT          0x36B0019
++#define T194_SOC_ID_VERSION_FIX          0x36B0191
++#define T194_BLINFO_LOCATION_ADDRESS     0x0C3903F8
+ #define T264_BLINFO_LOCATION_ADDRESS     0x0C980484
+ #define DEFAULT_BLINFO_LOCATION_ADDRESS  0x0C390154
+ 

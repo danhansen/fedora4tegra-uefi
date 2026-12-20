@@ -1,0 +1,9 @@
+#!/bin/bash
+# Private to the NVIDIA capsule generator. Never install this on the system PATH.
+set -eu
+if [[ ${1-} == smime && ${2-} == -sign ]]; then
+    # Sign a host-computed content digest; Cr50 has no HashSequenceStart.
+    exec /usr/bin/openssl "$@" -noattr -provider default -provider tpm2 \
+        -inkey "${TEGRA_TPM_KEY:?missing TPM-wrapped signer}"
+fi
+exec /usr/bin/openssl "$@"

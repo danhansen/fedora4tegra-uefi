@@ -1,0 +1,18 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:20:50 -0500
+Subject: [PATCH] T194: retain the one second PCIe CRS retry window
+
+
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index 5c2419a9..a4f8e553 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -739,6 +739,7 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+ [PcdsFixedAtBuild.common]
+ !ifdef CONFIG_SOC_T194
+   gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported|FALSE
++  gEfiMdeModulePkgTokenSpaceGuid.PcdPciCrsTimeoutSeconds|1
+ !endif
+ !ifdef CONFIG_ACPI_THERMAL_ZONE_SINGLE
+   gNVIDIATokenSpaceGuid.PcdUseSinglePassiveThermalZone|TRUE

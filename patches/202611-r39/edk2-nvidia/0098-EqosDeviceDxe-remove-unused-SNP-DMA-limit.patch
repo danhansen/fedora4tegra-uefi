@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:39:16 -0500
+Subject: [PATCH] EqosDeviceDxe: remove unused SNP DMA limit
+
+MaxAddress was never consulted by DmaAllocateBuffer. Leave the actual DMA allocation policy and Xavier MAC initialization order unchanged.
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.h b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.h
+index 282bcfc9..16d90c2d 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.h
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.h
+@@ -51,7 +51,6 @@ typedef struct {
+ 
+   UINTN                               XpcsBase;
+ 
+-  EFI_PHYSICAL_ADDRESS                MaxAddress;
+ 
+   BOOLEAN                             DmaInitialized;
+   BOOLEAN                             BroadcastEnabled;
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index b18545ba..62cf55c6 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -298,9 +298,8 @@ DeviceDiscoveryNotify (
+ 
+       ZeroMem (Snp, sizeof (SIMPLE_NETWORK_DRIVER));
+ 
+-      // R35 DTs also describe T194 as generic nvidia,nveqos. Bit 39 is reserved.
+-      T194Eqos        = (TegraGetChipID () == T194_CHIP_ID);
+-      Snp->MaxAddress = T194Eqos ? BIT39 - 1 : BIT41 - 1;
++      // R35 DTs can describe T194 as generic nvidia,nveqos.
++      T194Eqos = (TegraGetChipID () == T194_CHIP_ID);
+ 
+       DevicePath = PathTemplate;
+ 

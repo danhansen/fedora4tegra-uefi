@@ -1,0 +1,162 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:03:42 -0500
+Subject: [PATCH] PlatformBootManagerLib: bound async discovery and recheck
+ drivers dispatched before EndOfDxe
+
+
+diff --git a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
+index 2b1a2346..07ef2cc6 100644
+--- a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
++++ b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
+@@ -2041,11 +2041,20 @@ LockTpmPlatformHierarchy (
+   ConfigureTpmPlatformHierarchy ();
+ }
+ 
++// Bound the entire barrier, not each controller. The ARM generic counter
++// continues advancing even if timer callbacks stop being dispatched.
++// This is a last-resort limit for all platforms using this boot manager,
++// not a link timeout. Allow multiple seconds for PHY and PCIe retries;
++// do not let the number of discovered handles multiply that budget.
++#define ASYNC_DRIVER_TIMEOUT_NS  (30ULL * 1000000000ULL)
++
+ /**
+-  Wait for all async drivers to complete
++  Wait for cooperative drivers before EndOfDxe. A terminal binding error
++  leaves that controller unavailable but does not block other boot paths.
++  A failed barrier, unlike a failed binding, cannot safely hand off hardware.
+ **/
+-VOID
+-EFIAPI
++STATIC
++EFI_STATUS
+ WaitForAsyncDrivers (
+   VOID
+   )
+@@ -2053,51 +2062,78 @@ WaitForAsyncDrivers (
+   EFI_STATUS                           Status;
+   UINTN                                Handles;
+   EFI_HANDLE                           *HandleBuffer;
+-  UINTN                                HandleIndex;
+-  NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL  *AsyncProtocol;
+-  BOOLEAN                              StillPending;
+-  BOOLEAN                              PrintedForDriver;
+-
+-  Status = gBS->LocateHandleBuffer (ByProtocol, &gNVIDIAAsyncDriverStatusProtocol, NULL, &Handles, &HandleBuffer);
+-  if (EFI_ERROR (Status)) {
+-    return;
+-  }
++  UINTN                                Index;
++  NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL  *Async;
++  BOOLEAN                              Pending;
++  UINT64                               Start;
+ 
++  Start = GetPerformanceCounter ();
+   PERF_START (&gEfiCallerIdGuid, "AsyncDriverWait", NULL, 0);
+-  for (HandleIndex = 0; HandleIndex < Handles; HandleIndex++) {
+-    Status = gBS->HandleProtocol (
+-                    HandleBuffer[HandleIndex],
+-                    &gNVIDIAAsyncDriverStatusProtocol,
+-                    (VOID **)&AsyncProtocol
+-                    );
+-    ASSERT_EFI_ERROR (Status);
++  do {
++    Status = gBS->LocateHandleBuffer (ByProtocol, &gNVIDIAAsyncDriverStatusProtocol, NULL, &Handles, &HandleBuffer);
++    if (Status == EFI_NOT_FOUND) {
++      Status = EFI_SUCCESS;
++      break;
++    }
++
+     if (EFI_ERROR (Status)) {
+-      continue;
++      break;
+     }
+ 
+-    PrintedForDriver = FALSE;
+-    do {
+-      AsyncProtocol->GetStatus (AsyncProtocol, &StillPending);
+-      if (StillPending) {
+-        if (!PrintedForDriver) {
+-          DEBUG ((DEBUG_ERROR, "Waiting for driver %u of %u to complete\r\n.", HandleIndex+1, Handles));
+-          PrintedForDriver = TRUE;
++    for (Index = 0; Index < Handles; Index++) {
++      Status = gBS->HandleProtocol (HandleBuffer[Index], &gNVIDIAAsyncDriverStatusProtocol, (VOID **)&Async);
++      if (EFI_ERROR (Status)) {
++        break;
++      }
++
++      do {
++        Pending = TRUE;
++        Status  = Async->GetStatus (Async, &Pending);
++        if (EFI_ERROR (Status)) {
++          DEBUG ((DEBUG_ERROR, "Async driver %p: %r, pending=%d\n", HandleBuffer[Index], Status, Pending));
++          if (!Pending) {
++            Status = EFI_SUCCESS;
++          }
++
++          break;
+         }
+ 
+-        CpuPause ();
+-      }
+-    } while (StillPending);
+-  }
++        if (Pending) {
++          if (GetTimeInNanoSecond (GetPerformanceCounter () - Start) >= ASYNC_DRIVER_TIMEOUT_NS) {
++            DEBUG ((DEBUG_ERROR, "Async driver %p timed out\n", HandleBuffer[Index]));
++            Status = EFI_TIMEOUT;
++            break;
++          }
+ 
+-  if (Handles != 0) {
+-    gDS->Dispatch ();
+-  }
++          CpuPause ();
++        }
++      } while (Pending);
++
++      if (EFI_ERROR (Status)) {
++        break;
++      }
++    }
+ 
+-  if (HandleBuffer != NULL) {
+     FreePool (HandleBuffer);
+-  }
++    if (EFI_ERROR (Status)) {
++      break;
++    }
++
++    // Completion can satisfy a DEPEX for another asynchronous driver.
++    Status = gDS->Dispatch ();
++    if (Status == EFI_NOT_FOUND) {
++      Status = EFI_SUCCESS;
++      break;
++    }
++
++    if (GetTimeInNanoSecond (GetPerformanceCounter () - Start) >= ASYNC_DRIVER_TIMEOUT_NS) {
++      Status = EFI_TIMEOUT;
++      break;
++    }
++  } while (Status == EFI_SUCCESS);
+ 
+   PERF_END (&gEfiCallerIdGuid, "AsyncDriverWait", NULL, 0);
++  return Status;
+ }
+ 
+ /**
+@@ -2337,7 +2373,13 @@ PlatformBootManagerBeforeConsole (
+   //
+   // Wait for all async drivers to complete
+   //
+-  WaitForAsyncDrivers ();
++  Status = WaitForAsyncDrivers ();
++  if (EFI_ERROR (Status)) {
++    // Do not race suspended callbacks against OS takeover or loop on reset.
++    DEBUG ((DEBUG_ERROR, "Cannot complete driver discovery: %r; shutting down\n", Status));
++    gRT->ResetSystem (EfiResetShutdown, Status, 0, NULL);
++    CpuDeadLoop ();
++  }
+ 
+   //
+   // Signal EndOfDxe PI Event

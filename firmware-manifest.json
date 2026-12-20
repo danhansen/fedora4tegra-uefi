@@ -1,0 +1,22 @@
+{
+  "l4t_release": "35.7.0",
+  "l4t_series": "35.7",
+  "board": "jetson-xavier-nx-devkit",
+  "compatible": "nvidia,p3509-0000+p3668-0000",
+  "vpr_size_mb": 0,
+  "bootloader_version": "35.7.0-20261015002009+vpr1",
+  "package_output_dir": "packages/r35.7",
+  "source_date_epoch": 1793664000,
+  "downloads": {
+    "bsp": {
+      "path": "downloads/jetson_linux_r35.7.0_aarch64.tbz2",
+      "url": "https://developer.nvidia.com/downloads/embedded/l4t/r35_release_v7.0/release/jetson_linux_r35.7.0_aarch64.tbz2",
+      "sha256": "02c320ed19552d3de38d00d63fea22355665a2a562dd84cbf46b86e9d9c9be24"
+    },
+    "bootloader_deb": {
+      "path": "work/apt-r35.7/nvidia-l4t-bootloader_35.7.0-20261015002009_arm64.deb",
+      "url": "https://repo.download.nvidia.com/jetson/t194/pool/main/n/nvidia-l4t-bootloader/nvidia-l4t-bootloader_35.7.0-20261015002009_arm64.deb",
+      "sha256": "8652d81636c7073645ed3eabc48da6e12517f0d63cedc0d03334b556558a75b2"
+    }
+  }
+}

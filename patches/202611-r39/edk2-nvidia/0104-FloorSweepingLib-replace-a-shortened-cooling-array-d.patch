@@ -1,0 +1,36 @@
+From 606611db06a02bf44cde8176b3ad0aed7de63db6 Mon Sep 17 00:00:00 2001
+From: Xavier audit proposal <review@xavier.invalid>
+Date: Tue, 15 Dec 2026 10:30:43 -0500
+Subject: [PATCH] FloorSweepingLib: replace a shortened cooling array directly
+
+Nopping the old property leaves its space occupied. A compact tree
+can run out of space when libfdt tries to add the replacement.
+Set the shorter value on the existing property and check the result.
+
+The helper is shared. Test other users before adopting this change.
+---
+ .../Library/FloorSweepingLib/FloorSweepingLib.c       | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c b/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c
+index cea1ce53..54900ffc 100644
+--- a/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c
++++ b/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c
+@@ -657,8 +657,15 @@ FloorSweepGlobalThermals (
+       // update DT if new list is different than original
+       if (BufferLength != Length) {
+         if (BufferLength != 0) {
+-          FdtNopProperty (Dtb, MapSubNodeOffset, "cooling-device");
+-          FdtSetProp (Dtb, MapSubNodeOffset, "cooling-device", Buffer, BufferLength);
++          // The filtered list only shrinks. Keep the existing property
++          // until libfdt replaces it, even when the DTB is tightly packed.
++          FdtErr = FdtSetProp (Dtb, MapSubNodeOffset, "cooling-device", Buffer, BufferLength);
++          if (FdtErr < 0) {
++            DEBUG ((DEBUG_ERROR, "%a: cooling-device update failed: %a\r\n", __FUNCTION__, FdtStrerror (FdtErr)));
++            FreePool (Buffer);
++            return EFI_DEVICE_ERROR;
++          }
++
+           MapSubNodeOffset = FdtNextSubnode (Dtb, MapSubNodeOffset);
+         } else {
+           DEBUG ((DEBUG_INFO, "/thermal-zones/%a/cooling-maps/%a cooling-device empty, deleting\n", ThermNodeName, MapName));

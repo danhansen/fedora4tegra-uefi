@@ -1,0 +1,19 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:15:48 -0500
+Subject: [PATCH] TegraCpuFreqDxe: match upstream CPPC register descriptor type
+
+
+diff --git a/Silicon/NVIDIA/Drivers/TegraCpuFreqDxe/TegraCpuFreqDxe.c b/Silicon/NVIDIA/Drivers/TegraCpuFreqDxe/TegraCpuFreqDxe.c
+index 8cf3d013..29a4047c 100644
+--- a/Silicon/NVIDIA/Drivers/TegraCpuFreqDxe/TegraCpuFreqDxe.c
++++ b/Silicon/NVIDIA/Drivers/TegraCpuFreqDxe/TegraCpuFreqDxe.c
+@@ -670,7 +670,7 @@ STATIC
+ VOID
+ EFIAPI
+ SetAddressStruct (
+-  IN EFI_ACPI_6_6_GENERIC_ADDRESS_STRUCTURE  *AddressStruct,
++  OUT EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE  *AddressStruct,
+   IN UINT8                                   RegisterBitWidth,
+   IN UINT8                                   RegisterBitOffset,
+   IN UINT8                                   AccessSize,

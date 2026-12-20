@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:35:05 -0500
+Subject: [PATCH] RcmDxe: select Xavier MB2 table layout and kernel type before
+ shared lookup
+
+
+diff --git a/Silicon/NVIDIA/Drivers/RcmDxe/RcmDxe.c b/Silicon/NVIDIA/Drivers/RcmDxe/RcmDxe.c
+index 14b19c4a..9e3d8344 100644
+--- a/Silicon/NVIDIA/Drivers/RcmDxe/RcmDxe.c
++++ b/Silicon/NVIDIA/Drivers/RcmDxe/RcmDxe.c
+@@ -33,7 +33,8 @@ RcmDxeInitialize (
+   IN EFI_SYSTEM_TABLE  *SystemTable
+   )
+ {
+-  TEGRABL_BLOBHEADER            *RcmBlobHeader;
++  TEGRABL_BLOB_TABLE            *Table;
++  UINT32                        KernelType;
+   UINTN                         RcmBlobBase;
+   UINTN                         RcmBlobSize;
+   UINTN                         OsCarveoutBase;
+@@ -65,25 +66,49 @@ RcmDxeInitialize (
+     return EFI_NOT_FOUND;
+   }
+ 
+-  RcmBlobHeader = (TEGRABL_BLOBHEADER *)RcmBlobBase;
+-  if (CompareMem (RcmBlobHeader->BlobMagic, BlobMagic, sizeof (BlobMagic)) != 0) {
++  // T194 MB2 places the table directly after the magic, without a digest.
++  if (TegraGetChipID () == T194_CHIP_ID) {
++    if (RcmBlobSize < sizeof (T194_TEGRABL_BLOBHEADER)) {
++      return EFI_BAD_BUFFER_SIZE;
++    }
++
++    Table      = &((T194_TEGRABL_BLOBHEADER *)RcmBlobBase)->Table;
++    KernelType = T194_IMAGE_TYPE_KERNEL;
++  } else {
++    if (RcmBlobSize < sizeof (TEGRABL_BLOBHEADER)) {
++      return EFI_BAD_BUFFER_SIZE;
++    }
++
++    Table      = &((TEGRABL_BLOBHEADER *)RcmBlobBase)->Table;
++    KernelType = IMAGE_TYPE_KERNEL;
++  }
++
++  if ((CompareMem ((VOID *)RcmBlobBase, BlobMagic, sizeof (BlobMagic)) != 0) ||
++      (Table->BlobEntries > MAX_BLOB_INFO))
++  {
+     DEBUG ((DEBUG_ERROR, "%a: RCM blob corrupt\n", __FUNCTION__));
+     return EFI_NOT_FOUND;
+   }
+ 
+-  for (Count = 0; Count < RcmBlobHeader->BlobEntries; Count++) {
+-    if (RcmBlobHeader->BlobInfo[Count].ImgType == IMAGE_TYPE_KERNEL) {
++  for (Count = 0; Count < Table->BlobEntries; Count++) {
++    if (Table->BlobInfo[Count].ImgType == KernelType) {
+       break;
+     }
+   }
+ 
+-  if (Count == RcmBlobHeader->BlobEntries) {
++  if (Count == Table->BlobEntries) {
+     DEBUG ((DEBUG_ERROR, "%a: OS image not found in RCM blob\n", __FUNCTION__));
+     return EFI_NOT_FOUND;
+   }
+ 
+-  PcdSet64S (PcdRcmKernelBase, (UINT64)RcmBlobHeader + RcmBlobHeader->BlobInfo[Count].Offset);
+-  PcdSet64S (PcdRcmKernelSize, RcmBlobHeader->BlobInfo[Count].Size);
++  if ((Table->BlobInfo[Count].Offset > RcmBlobSize) ||
++      (Table->BlobInfo[Count].Size > RcmBlobSize - Table->BlobInfo[Count].Offset))
++  {
++    return EFI_BAD_BUFFER_SIZE;
++  }
++
++  PcdSet64S (PcdRcmKernelBase, RcmBlobBase + Table->BlobInfo[Count].Offset);
++  PcdSet64S (PcdRcmKernelSize, Table->BlobInfo[Count].Size);
+ 
+   OsCarveoutBase = PlatformResourceInfo->RamdiskOSInfo.Base;
+   OsCarveoutSize = PlatformResourceInfo->RamdiskOSInfo.Size;
+diff --git a/Silicon/NVIDIA/Drivers/RcmDxe/RcmDxe.h b/Silicon/NVIDIA/Drivers/RcmDxe/RcmDxe.h
+index 9df8fee1..956510bb 100644
+--- a/Silicon/NVIDIA/Drivers/RcmDxe/RcmDxe.h
++++ b/Silicon/NVIDIA/Drivers/RcmDxe/RcmDxe.h
+@@ -12,6 +12,7 @@
+ 
+ #define MAX_BLOB_INFO      64
+ #define IMAGE_TYPE_KERNEL  45
++#define T194_IMAGE_TYPE_KERNEL  37
+ 
+ typedef struct {
+   UINT32    ImgType;
+@@ -20,13 +21,27 @@ typedef struct {
+   UINT32    Size;
+ } TEGRABL_BLOBINFO;
+ 
++typedef struct {
++  UINT32              BlobEntries;
++  TEGRABL_BLOBINFO    BlobInfo[MAX_BLOB_INFO];
++} TEGRABL_BLOB_TABLE;
++
+ typedef struct {
+   UINT8               BlobMagic[4];
+   UINT8               Padding[4];
+   UINT8               Digest[64];
+   UINT8               Salt[4];
+-  UINT32              BlobEntries;
+-  TEGRABL_BLOBINFO    BlobInfo[MAX_BLOB_INFO];
++  TEGRABL_BLOB_TABLE  Table;
+ } TEGRABL_BLOBHEADER;
+ 
++typedef struct {
++  UINT8               BlobMagic[4];
++  TEGRABL_BLOB_TABLE  Table;
++} T194_TEGRABL_BLOBHEADER;
++
++// Wire offsets supplied by MB2, independent of the host compiler ABI.
++STATIC_ASSERT (sizeof (TEGRABL_BLOBINFO) == 16, "Unexpected RCM entry stride");
++STATIC_ASSERT (OFFSET_OF (T194_TEGRABL_BLOBHEADER, Table) == 4, "Unexpected T194 RCM table offset");
++STATIC_ASSERT (OFFSET_OF (TEGRABL_BLOBHEADER, Table) == 76, "Unexpected RCM table offset");
++
+ #endif // __RCMDXE_H__

@@ -1,0 +1,18 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:24:47 -0500
+Subject: [PATCH] T194: require explicit public FMP trust anchor at build time
+
+
+diff --git a/Platform/NVIDIA/Tegra/DefConfigs/t194_general.defconfig b/Platform/NVIDIA/Tegra/DefConfigs/t194_general.defconfig
+index 5649caa5..a64cc058 100644
+--- a/Platform/NVIDIA/Tegra/DefConfigs/t194_general.defconfig
++++ b/Platform/NVIDIA/Tegra/DefConfigs/t194_general.defconfig
+@@ -5,5 +5,7 @@ CONFIG_PLATFORM_GUID="b175f7b7-0cb0-446e-b338-0e0d0f688de8"
+ CONFIG_FMP_SYSTEM_IMAGE_TYPE_ID="be3f5d68-7654-4ed2-838c-2a2faf901a78"
+ CONFIG_SECURITY_MM_OPTEE=y
+ CONFIG_SECURITY_TPM_NONE=y
++CONFIG_FMP_CERTIFICATES_PRODUCTION_FILE=y
++CONFIG_FMP_CERTIFICATES_PRODUCTION_FILE_PATH="edk2-nvidia/Platform/NVIDIA/XavierCapsuleRoot.inc"
+ # CONFIG_NVIDIA_DISPLAY is not set
+ # CONFIG_ACPI is not set

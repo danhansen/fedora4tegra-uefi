@@ -1,0 +1,22 @@
+From b7e58ea5536b6519f4e8fca317be33ab77452d01 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:15:22 -0500
+Subject: [PATCH] Jetson: provide CPU arch protocol before dispatching
+ ArmGicDxe
+
+
+diff --git a/Platform/NVIDIA/Jetson/Jetson.fdf b/Platform/NVIDIA/Jetson/Jetson.fdf
+index a276b963482ac38c0d6b9784e97fbe28fefa4916..6cbf49ce59a123acbb1f5a5c7d5e45f2a14d53bd 100644
+--- a/Platform/NVIDIA/Jetson/Jetson.fdf
++++ b/Platform/NVIDIA/Jetson/Jetson.fdf
+@@ -40,8 +40,9 @@ FvNameGuid         = 49a79a15-8f69-4be7-a30c-a172f44abce7
+   APRIORI DXE {
+     INF MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
+     INF Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.inf
+-    INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++    # APRIORI bypasses DEPEX; ArmGicDxe requires the CPU arch protocol.
+     INF ArmPkg/Drivers/CpuDxe/CpuDxe.inf
++    INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
+     INF MdeModulePkg/Bus/Pci/NonDiscoverablePciDeviceDxe/NonDiscoverablePciDeviceDxe.inf
+     INF MdeModulePkg/Bus/Pci/SdMmcPciHcDxe/SdMmcPciHcDxe.inf
+     INF MdeModulePkg/Bus/Pci/UfsPciHcDxe/UfsPciHcDxe.inf

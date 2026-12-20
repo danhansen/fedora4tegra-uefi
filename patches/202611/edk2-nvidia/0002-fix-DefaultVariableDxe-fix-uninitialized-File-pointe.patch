@@ -1,0 +1,41 @@
+From 20ae50114874c1c140b1659484e1cbbfbcb51499 Mon Sep 17 00:00:00 2001
+From: Amrit Aulakh <aaulakh@google.com>
+Date: Mon, 6 Jul 2026 05:48:42 +0000
+Subject: [PATCH] fix(DefaultVariableDxe): fix uninitialized File pointer
+ dereference
+
+ProcessEspVariable declares EFI_FILE *File without initialization.
+If Dir->Open fails and the function jumps to the exit label,
+FileHandleDelete dereferences an uninitialised stack pointer,
+causing a crash or potential arbitrary code execution.
+
+Initialize File = NULL at declaration and guard the FileHandleDelete
+call with a NULL check.
+
+Signed-off-by: Amrit Aulakh <aaulakh@google.com>
+Tested-by: Ashish Singhal <ashishsingha@nvidia.com>
+Reviewed-by: Ashish Singhal <ashishsingha@nvidia.com>
+(cherry picked from commit 2fe98ab9cd1791fa62ec5547fd26fd09ad7fbbfd)
+
+diff --git a/Silicon/NVIDIA/Drivers/DefaultVariableDxe/DefaultVariableDxe.c b/Silicon/NVIDIA/Drivers/DefaultVariableDxe/DefaultVariableDxe.c
+index 25198edc8810fea5abf271082ebca6ac1876f20c..6f2a2ca842f99997e8e5e8fe785bd2d7bf48e865 100644
+--- a/Silicon/NVIDIA/Drivers/DefaultVariableDxe/DefaultVariableDxe.c
++++ b/Silicon/NVIDIA/Drivers/DefaultVariableDxe/DefaultVariableDxe.c
+@@ -413,7 +413,7 @@ ProcessEspVariable (
+   )
+ {
+   EFI_STATUS  Status;
+-  EFI_FILE    *File;
++  EFI_FILE    *File = NULL;
+   CHAR16      VarName[VARIABLE_MAX_NAME];
+   UINTN       VarSize;
+   EFI_GUID    EfiVarGuid;
+@@ -531,7 +531,7 @@ ProcessEspVariable (
+   }
+ 
+ exit:
+-  if (FileHandleDelete (File) != EFI_SUCCESS) {
++  if ((File != NULL) && (FileHandleDelete (File) != EFI_SUCCESS)) {
+     DEBUG ((
+       DEBUG_ERROR,
+       "%a: Failed to delete File %s\n",

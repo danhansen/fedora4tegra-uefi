@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:17:42 -0500
+Subject: [PATCH] DeviceDiscovery: preserve storage override callbacks after
+ early enumeration errors
+
+
+diff --git a/Silicon/NVIDIA/Drivers/SdMmcControllerDxe/SdMmcControllerDxe.c b/Silicon/NVIDIA/Drivers/SdMmcControllerDxe/SdMmcControllerDxe.c
+index 43de2adf..f23c2506 100644
+--- a/Silicon/NVIDIA/Drivers/SdMmcControllerDxe/SdMmcControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/SdMmcControllerDxe/SdMmcControllerDxe.c
+@@ -152,6 +152,7 @@ NVIDIA_COMPATIBILITY_MAPPING  gDeviceCompatibilityMap[] = {
+ };
+ 
+ NVIDIA_DEVICE_DISCOVERY_CONFIG  gDeviceDiscoverDriverConfig = {
++  .PublishesOnDriverStart = TRUE,
+   .DriverName                      = L"NVIDIA SdMmc controller driver",
+   .AutoEnableClocks                = TRUE,
+   .AutoResetModule                 = TRUE,
+diff --git a/Silicon/NVIDIA/Drivers/UfsControllerDxe/UfsControllerDxe.c b/Silicon/NVIDIA/Drivers/UfsControllerDxe/UfsControllerDxe.c
+index 061fbdb1..c8119e98 100644
+--- a/Silicon/NVIDIA/Drivers/UfsControllerDxe/UfsControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/UfsControllerDxe/UfsControllerDxe.c
+@@ -29,6 +29,7 @@ NVIDIA_COMPATIBILITY_MAPPING  gDeviceCompatibilityMap[] = {
+ };
+ 
+ NVIDIA_DEVICE_DISCOVERY_CONFIG  gDeviceDiscoverDriverConfig = {
++  .PublishesOnDriverStart = TRUE,
+   .DriverName                                 = L"NVIDIA Ufs controller driver",
+   .AutoEnableClocks                           = TRUE,
+   .AutoDeassertReset                          = TRUE,
+diff --git a/Silicon/NVIDIA/Include/Library/DeviceDiscoveryDriverLib.h b/Silicon/NVIDIA/Include/Library/DeviceDiscoveryDriverLib.h
+index 855e0b44..3a2ec784 100644
+--- a/Silicon/NVIDIA/Include/Library/DeviceDiscoveryDriverLib.h
++++ b/Silicon/NVIDIA/Include/Library/DeviceDiscoveryDriverLib.h
+@@ -37,6 +37,7 @@ typedef struct {
+   BOOLEAN         DelayEnumeration;
+   BOOLEAN         ThreadedDeviceStart;
+   BOOLEAN         DisableInRcm;
++  BOOLEAN         PublishesOnDriverStart;
+ } NVIDIA_DEVICE_DISCOVERY_CONFIG;
+ extern NVIDIA_DEVICE_DISCOVERY_CONFIG  gDeviceDiscoverDriverConfig;
+ 
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+index 99920323..58b56229 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+@@ -1025,7 +1025,11 @@ DeviceDiscoveryDriverInitialize (
+ 
+   if (!gDeviceDiscoverDriverConfig.DelayEnumeration) {
+     Status = DeviceDiscoveryEnumerateDevices ();
+-    ASSERT_EFI_ERROR (Status);
++    if (EFI_ERROR (Status) && gDeviceDiscoverDriverConfig.PublishesOnDriverStart) {
++      // Storage override callbacks were installed before enumeration.
++      DEBUG ((DEBUG_ERROR, "%a: enumeration failed after driver publication: %r\n", __FUNCTION__, Status));
++      return EFI_SUCCESS;
++    }
+   }
+ 
+   return Status;

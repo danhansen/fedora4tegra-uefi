@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:06:26 -0500
+Subject: [PATCH] Tegra: select the upstream GICv2 driver for Xavier only
+
+
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index 0352007b..af55e4f1 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -1603,7 +1603,11 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+   #
+   # ARM GIC & Timer
+   #
++!ifdef CONFIG_SOC_T194
++  ArmPkg/Drivers/ArmGicDxe/ArmGicV2Dxe.inf
++!else
+   ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++!endif
+   ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+ 
+ !ifdef CONFIG_ARM_WATCHDOG
+diff --git a/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc b/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc
+index 4415807c..aa9a6539 100644
+--- a/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc
++++ b/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc
+@@ -44,7 +44,11 @@ FvNameGuid         = $(PLATFORM_GUID)
+     INF Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.inf
+ !endif
+     INF ArmPkg/Drivers/CpuDxe/CpuDxe.inf
++!ifdef CONFIG_SOC_T194
++    INF ArmPkg/Drivers/ArmGicDxe/ArmGicV2Dxe.inf
++!else
+     INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++!endif
+     INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+     INF MdeModulePkg/Bus/Pci/NonDiscoverablePciDeviceDxe/NonDiscoverablePciDeviceDxe.inf
+ !ifdef CONFIG_SDHCI
+@@ -247,7 +251,11 @@ FvNameGuid         = $(PLATFORM_GUID)
+ !endif
+ !endif
+ 
++!ifdef CONFIG_SOC_T194
++  INF ArmPkg/Drivers/ArmGicDxe/ArmGicV2Dxe.inf
++!else
+   INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++!endif
+   INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+ !ifdef CONFIG_ARM_WATCHDOG
+   INF ArmPkg/Drivers/GenericWatchdogDxe/GenericWatchdogDxe.inf

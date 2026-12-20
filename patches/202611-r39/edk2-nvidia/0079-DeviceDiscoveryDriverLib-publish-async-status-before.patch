@@ -1,0 +1,174 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:45:20 -0500
+Subject: [PATCH] DeviceDiscoveryDriverLib: publish async status before
+ allocating probe stacks
+
+Report setup, allocation and synchronous completion errors through the
+same per-image status as deferred starts. A completion error must not
+unload a DXE image that owns published protocol callbacks.
+
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+index 73f22b56..061849c8 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+@@ -42,7 +42,6 @@ NVIDIA_CLOCK_PARENTS_PROTOCOL                  *gClockParentsProtocol = NULL;
+ STATIC EFI_HANDLE                              mImageHandle           = NULL;
+ STATIC EFI_SYSTEM_CONTEXT_AARCH64              MainContext            = { 0 };
+ STATIC UINTN                                   SubThreadsRunning      = 0;
+-STATIC NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL     *AsyncProtocol         = NULL;
+ STATIC NVIDIA_DEVICE_DISCOVERY_THREAD_CONTEXT  *CurrentThread         = NULL;
+ STATIC EFI_STATUS                              AsyncResult            = EFI_SUCCESS;
+ BOOLEAN                                        EnumerationCompleted   = FALSE;
+@@ -67,6 +66,21 @@ DeviceDiscoveryAsyncStatus (
+   return *StillPending ? EFI_SUCCESS : AsyncResult;
+ }
+ 
++STATIC NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL  mAsyncProtocol = {
++  .GetStatus = DeviceDiscoveryAsyncStatus
++};
++
++STATIC
++VOID
++RecordDiscoveryError (
++  IN EFI_STATUS  Status
++  )
++{
++  if (EFI_ERROR (Status) && !EFI_ERROR (AsyncResult)) {
++    AsyncResult = Status;
++  }
++}
++
+ VOID
+ EFIAPI
+ DeviceDiscoveryHideResources (
+@@ -324,9 +338,7 @@ DeviceThreadMain (
+   ThreadContext->StartStatus = Status;
+   if (EFI_ERROR (Status)) {
+     DEBUG ((DEBUG_ERROR, "%a: controller %p start failed: %r\n", __FUNCTION__, ThreadContext->Controller, Status));
+-    if (!EFI_ERROR (AsyncResult)) {
+-      AsyncResult = Status;
+-    }
++    RecordDiscoveryError (Status);
+ 
+     if (ThreadContext->Deferred) {
+       ReleaseFailedBinding (ThreadContext->Controller);
+@@ -345,9 +357,7 @@ DeviceThreadMain (
+                NULL,
+                NULL
+                );
+-    if (EFI_ERROR (Status) && !EFI_ERROR (AsyncResult)) {
+-      AsyncResult = Status;
+-    }
++    RecordDiscoveryError (Status);
+   }
+ 
+   SwapSystemContext (
+@@ -425,22 +435,6 @@ ThreadedDeviceStart (
+   NewContext->Context.SP = NewContext->StackBase + THREAD_STACK_SIZE;
+   NewContext->Context.X0 = (UINT64)NewContext;
+ 
+-  if (AsyncProtocol == NULL) {
+-    AsyncProtocol = (NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL *)AllocatePool (sizeof (NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL));
+-    if (AsyncProtocol == NULL) {
+-      Status = EFI_OUT_OF_RESOURCES;
+-      goto ErrorExit;
+-    }
+-
+-    AsyncProtocol->GetStatus = DeviceDiscoveryAsyncStatus;
+-    Status = gBS->InstallMultipleProtocolInterfaces (&DriverHandle, &gNVIDIAAsyncDriverStatusProtocol, (VOID *)AsyncProtocol, NULL);
+-    if (EFI_ERROR (Status)) {
+-      FreePool (AsyncProtocol);
+-      AsyncProtocol = NULL;
+-      goto ErrorExit;
+-    }
+-  }
+-
+   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
+   // Resume owns the stack from this point, even for an immediate failure.
+   Status = ResumeDeviceThread (NewContext);
+@@ -831,23 +825,41 @@ DeviceDiscoveryEnumerateDevices (
+                );
+     if (EFI_ERROR (Status)) {
+       DEBUG ((DEBUG_ERROR, "%a: Failed to get supported nodes - %r\r\n", __FUNCTION__, Status));
++      FreePool (DtNodeInfo);
+       return Status;
+     }
+   } else {
+     DeviceCount = 0;
+   }
+ 
++  // Publish once, before even the first probe can fail. Once installed,
++  // keep the image resident and report all failures through GetStatus.
++  if (gDeviceDiscoverDriverConfig.ThreadedDeviceStart && (DeviceCount != 0)) {
++    Status = gBS->InstallMultipleProtocolInterfaces (
++                    &mImageHandle,
++                    &gNVIDIAAsyncDriverStatusProtocol,
++                    &mAsyncProtocol,
++                    NULL
++                    );
++    if (EFI_ERROR (Status)) {
++      FreePool (DtNodeInfo);
++      return Status;
++    }
++  }
++
+   for (Index = 0; Index < DeviceCount; Index++) {
+     DeviceHandle = NULL;
+     Device       = (NON_DISCOVERABLE_DEVICE *)AllocatePool (sizeof (NON_DISCOVERABLE_DEVICE));
+     if (Device == NULL) {
+       DEBUG ((DEBUG_ERROR, "%a: Failed to allocate device protocol.\r\n", __FUNCTION__));
+       if (gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
++        RecordDiscoveryError (EFI_OUT_OF_RESOURCES);
+         // Drain already launched probes through the normal completion path.
+         break;
+       }
+ 
+-      return EFI_DEVICE_ERROR;
++      FreePool (DtNodeInfo);
++      return EFI_OUT_OF_RESOURCES;
+     }
+ 
+     Status = ProcessDeviceTreeNodeWithHandle (
+@@ -858,11 +870,16 @@ DeviceDiscoveryEnumerateDevices (
+                );
+     if (EFI_ERROR (Status)) {
+       DEBUG ((DEBUG_ERROR, "%a: Failed to process device node - %r\r\n", __FUNCTION__, Status));
++      if (gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
++        RecordDiscoveryError (Status);
++      }
++
+       continue;
+     }
+ 
+     Status = DeviceDiscoveryStart (DeviceHandle);
+     if (EFI_ERROR (Status) && gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
++      RecordDiscoveryError (Status);
+       DEBUG ((DEBUG_ERROR, "%a: controller %p failed: %r\n", __FUNCTION__, DeviceHandle, Status));
+     }
+   }
+@@ -885,12 +902,18 @@ DeviceDiscoveryEnumerateDevices (
+     gBS->RestoreTPL (OldTpl);
+   }
+ 
+-  return DeviceDiscoveryNotify (
+-           DeviceDiscoveryEnumerationCompleted,
+-           mImageHandle,
+-           NULL,
+-           NULL
+-           );
++  Status = DeviceDiscoveryNotify (
++             DeviceDiscoveryEnumerationCompleted,
++             mImageHandle,
++             NULL,
++             NULL
++             );
++  if (gDeviceDiscoverDriverConfig.ThreadedDeviceStart && (DeviceCount != 0)) {
++    RecordDiscoveryError (Status);
++    return EFI_SUCCESS;
++  }
++
++  return Status;
+ }
+ 
+ /**

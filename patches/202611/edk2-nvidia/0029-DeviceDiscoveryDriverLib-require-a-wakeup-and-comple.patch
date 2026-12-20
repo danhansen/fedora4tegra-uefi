@@ -1,0 +1,47 @@
+From 5bf04a7a0189ec4ed1406e5212209ebd60a254c9 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 21:27:35 -0500
+Subject: [PATCH] DeviceDiscoveryDriverLib: require a wakeup and completion
+ protocol before yielding
+
+Fall back to a blocking delay for sub-tick polls, nested notifications and failed timers. Do not launch a context if BDS cannot track it.
+
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+index 1128516b763f7064765365e8b4a1064c56548e98..6fa8b90c715c5d528ce97a06acc9eed9b8f9abfc 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+@@ -274,12 +274,18 @@ DeviceDiscoveryThreadMicroSecondDelay (
+ {
+   NVIDIA_DEVICE_DISCOVERY_THREAD_CONTEXT  *ThreadContext;
+ 
+-  if (CurrentThread == NULL) {
++  // Do not suspend inside a higher-priority callback or for sub-tick polls.
++  if ((CurrentThread == NULL) || (MicroSeconds < 100) ||
++      (EfiGetCurrentTpl () != TPL_CALLBACK))
++  {
+     return MicroSecondDelay (MicroSeconds);
+   }
+ 
+   ThreadContext = CurrentThread;
+-  gBS->SetTimer (ThreadContext->Timer, TimerRelative, MicroSeconds*10);
++  if (EFI_ERROR (gBS->SetTimer (ThreadContext->Timer, TimerRelative, MicroSeconds * 10))) {
++    return MicroSecondDelay (MicroSeconds);
++  }
++
+   CurrentThread = NULL;
+   SwapSystemContext (
+     (EFI_SYSTEM_CONTEXT)&ThreadContext->Context,
+@@ -411,7 +417,12 @@ ThreadedDeviceStart (
+     }
+ 
+     AsyncProtocol->GetStatus = DeviceDiscoveryAsyncStatus;
+-    gBS->InstallMultipleProtocolInterfaces (&DriverHandle, &gNVIDIAAsyncDriverStatusProtocol, (VOID *)AsyncProtocol, NULL);
++    Status = gBS->InstallMultipleProtocolInterfaces (&DriverHandle, &gNVIDIAAsyncDriverStatusProtocol, (VOID *)AsyncProtocol, NULL);
++    if (EFI_ERROR (Status)) {
++      FreePool (AsyncProtocol);
++      AsyncProtocol = NULL;
++      goto ErrorExit;
++    }
+   }
+ 
+   OldTpl = gBS->RaiseTPL (TPL_CALLBACK);

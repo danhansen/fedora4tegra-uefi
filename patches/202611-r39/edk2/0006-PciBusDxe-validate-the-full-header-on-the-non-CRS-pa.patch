@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:17:53 -0500
+Subject: [PATCH] PciBusDxe: validate the full header on the non-CRS path too
+
+
+diff --git a/MdeModulePkg/Bus/Pci/PciBusDxe/PciEnumeratorSupport.c b/MdeModulePkg/Bus/Pci/PciBusDxe/PciEnumeratorSupport.c
+index 89af7e92..11cd2e15 100644
+--- a/MdeModulePkg/Bus/Pci/PciBusDxe/PciEnumeratorSupport.c
++++ b/MdeModulePkg/Bus/Pci/PciBusDxe/PciEnumeratorSupport.c
+@@ -33,6 +33,34 @@ extern EDKII_DEVICE_SECURITY_PROTOCOL  *mDeviceSecurityProtocol;
+ #define PCI_VENDOR_ID_NONE  0xFFFF  // No device present
+ #define PCI_VENDOR_ID_CRS   0x0001  // Configuration Request Retry Status
+ 
++// A valid vendor ID from the initial DWORD does not guarantee the
++// function is still present when the complete header is fetched.
++STATIC
++EFI_STATUS
++ReadPresentPciHeader (
++  IN  EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL  *PciRootBridgeIo,
++  IN  UINT64                           Address,
++  OUT PCI_TYPE00                       *Pci
++  )
++{
++  EFI_STATUS  Status;
++
++  Status = PciRootBridgeIo->Pci.Read (
++                                  PciRootBridgeIo,
++                                  EfiPciWidthUint32,
++                                  Address,
++                                  sizeof (PCI_TYPE00) / sizeof (UINT32),
++                                  Pci
++                                  );
++  if (EFI_ERROR (Status) || (Pci->Hdr.VendorId == PCI_VENDOR_ID_NONE) ||
++      (Pci->Hdr.VendorId == PCI_VENDOR_ID_CRS))
++  {
++    return EFI_NOT_FOUND;
++  }
++
++  return EFI_SUCCESS;
++}
++
+ /**
+   This routine is used to check whether the pci device is present.
+ 
+@@ -103,18 +131,7 @@ PciDevicePresent (
+   // Check for valid device (not absent and not CRS)
+   //
+   if (((Pci->Hdr).VendorId != PCI_VENDOR_ID_NONE) && ((Pci->Hdr).VendorId != PCI_VENDOR_ID_CRS)) {
+-    //
+-    // Valid device found - read the entire config header
+-    //
+-    Status = PciRootBridgeIo->Pci.Read (
+-                                    PciRootBridgeIo,
+-                                    EfiPciWidthUint32,
+-                                    Address,
+-                                    sizeof (PCI_TYPE00) / sizeof (UINT32),
+-                                    Pci
+-                                    );
+-
+-    return EFI_SUCCESS;
++    return ReadPresentPciHeader (PciRootBridgeIo, Address, Pci);
+   }
+ 
+   //
+@@ -188,20 +205,9 @@ PciDevicePresent (
+     }
+ 
+     if ((Pci->Hdr).VendorId != PCI_VENDOR_ID_CRS) {
+-      //
+-      // Valid device found - read the entire config header
+-      //
+-      Status = PciRootBridgeIo->Pci.Read (
+-                                      PciRootBridgeIo,
+-                                      EfiPciWidthUint32,
+-                                      Address,
+-                                      sizeof (PCI_TYPE00) / sizeof (UINT32),
+-                                      Pci
+-                                      );
+-      if (EFI_ERROR (Status) || (Pci->Hdr.VendorId == PCI_VENDOR_ID_NONE) ||
+-          (Pci->Hdr.VendorId == PCI_VENDOR_ID_CRS))
+-      {
+-        return EFI_NOT_FOUND;
++      Status = ReadPresentPciHeader (PciRootBridgeIo, Address, Pci);
++      if (EFI_ERROR (Status)) {
++        return Status;
+       }
+ 
+       DEBUG ((

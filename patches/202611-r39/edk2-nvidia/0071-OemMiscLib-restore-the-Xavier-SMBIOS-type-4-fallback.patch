@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 08:57:46 -0500
+Subject: [PATCH] OemMiscLib: restore the Xavier SMBIOS type 4 fallback when DT
+ has no version
+
+
+diff --git a/Silicon/NVIDIA/Library/OemMiscLib/OemMiscLib.c b/Silicon/NVIDIA/Library/OemMiscLib/OemMiscLib.c
+index 85dd4a74..5ccd8a42 100644
+--- a/Silicon/NVIDIA/Library/OemMiscLib/OemMiscLib.c
++++ b/Silicon/NVIDIA/Library/OemMiscLib/OemMiscLib.c
+@@ -43,8 +43,7 @@
+ #define FUSE_OPT_Y_COORDINATE_0  (0x218)
+ #define FUSE_OPT_OPS_RESERVED_0  (0x220)
+ 
+-#define CPUSNMAXSTR   (320)
+-#define CPUVERSTATIC  (15)
++#define CPUSNMAXSTR  (320)
+ 
+ STATIC TEGRA_EEPROM_BOARD_INFO  *SmEepromData;
+ STATIC SMBIOS_TABLE_TYPE32      *Type32Record;
+@@ -545,19 +544,14 @@ GetProcessorVersion (
+     if (ProcessorVersion == NULL) {
+       ChipId = TegraGetChipID ();
+       switch (ChipId) {
++        case T194_CHIP_ID:
++          ProcessorVersion = AllocateCopyPool (sizeof (L"Xavier"), L"Xavier");
++          break;
+         case T234_CHIP_ID:
+-          ProcessorVersion = AllocateZeroPool (CPUVERSTATIC);
+-          if (ProcessorVersion != NULL) {
+-            UnicodeSPrint (ProcessorVersion, CPUVERSTATIC, L"Orin");
+-          }
+-
++          ProcessorVersion = AllocateCopyPool (sizeof (L"Orin"), L"Orin");
+           break;
+         case T264_CHIP_ID:
+-          ProcessorVersion = AllocateZeroPool (CPUVERSTATIC);
+-          if (ProcessorVersion != NULL) {
+-            UnicodeSPrint (ProcessorVersion, CPUVERSTATIC, L"Thor");
+-          }
+-
++          ProcessorVersion = AllocateCopyPool (sizeof (L"Thor"), L"Thor");
+           break;
+         default:
+           DEBUG ((DEBUG_ERROR, "%a:%d Unhandled Chip %u\n", __FUNCTION__, __LINE__, ChipId));

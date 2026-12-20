@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:09:57 -0500
+Subject: [PATCH] Tegra: keep ACPI CPU hierarchy and device parsers together
+ under CONFIG_ACPI
+
+
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index 56875b96..a34ff8d7 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -1982,6 +1982,7 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+       ConfigurationManagerDataRepoLib|Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataRepoLib.inf
+       PlatformAslTablesLib|Silicon/NVIDIA/Drivers/ConfigurationManagerData/AcpiTableList/PlatformASLTablesLib/PlatformASLTablesLib.inf
+       AcpiTableListParser|Silicon/NVIDIA/Drivers/ConfigurationManagerData/AcpiTableList/AcpiTableList.inf
++!ifdef CONFIG_ACPI
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/BootArchInfo/BootArchInfo.inf
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/FixedFeatureFlags/FixedFeatureFlags.inf
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/GenericTimer/GenericTimer.inf
+@@ -2004,10 +2005,8 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/SdhciInfo/SdhciInfo.inf
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/HdaInfo/HdaInfo.inf
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/FanInfo/FanInfo.inf
+-!ifdef CONFIG_ACPI
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/Gic/Gic.inf
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/Iort/Iort.inf
+-!endif
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/PciInfoParser/PciInfoParser.inf
+ 
+ !ifdef CONFIG_SOC_DATACENTER
+@@ -2032,7 +2031,6 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/SmbiosParser/SmbiosParser.inf
+ !endif
+ 
+-!ifdef CONFIG_ACPI
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/SmscLanInfo/SmscLanInfoParser.inf
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/UsbInfo/UsbInfoParser.inf
+       NULL|Silicon/NVIDIA/Drivers/ConfigurationManagerData/VirtioMmioInfo/VirtioMmioParser.inf

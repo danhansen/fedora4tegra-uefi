@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:18:13 -0500
+Subject: [PATCH] L4TLauncherSupportDxe: use the 4 KiB T194 component header
+
+Restore the relevant part of NVIDIA 8b80341e in reverse on R39.2.2.
+
+diff --git a/Silicon/NVIDIA/Drivers/L4TLauncherSupportDxe/L4TLauncherSupportDxe.c b/Silicon/NVIDIA/Drivers/L4TLauncherSupportDxe/L4TLauncherSupportDxe.c
+index 21bd08d1..c4e09fd3 100644
+--- a/Silicon/NVIDIA/Drivers/L4TLauncherSupportDxe/L4TLauncherSupportDxe.c
++++ b/Silicon/NVIDIA/Drivers/L4TLauncherSupportDxe/L4TLauncherSupportDxe.c
+@@ -36,11 +36,18 @@ GetBootComponentHeaderSize (
+   OUT UINTN  *HeaderSize
+   )
+ {
++  UINTN  ChipID;
++
+   if (HeaderSize == NULL) {
+     return EFI_INVALID_PARAMETER;
+   }
+ 
+-  *HeaderSize =  SIZE_8KB;
++  ChipID = TegraGetChipID ();
++  if (ChipID == T194_CHIP_ID) {
++    *HeaderSize = SIZE_4KB;
++  } else {
++    *HeaderSize =  SIZE_8KB;
++  }
+ 
+   return EFI_SUCCESS;
+ }

@@ -1,0 +1,317 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:20:04 -0500
+Subject: [PATCH] EqosDeviceDxe: release rings and OSI slots after confirmed
+ DMA teardown
+
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.c
+index f9286236..d0ffd736 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.c
+@@ -34,6 +34,7 @@ EmacDxeInitialization (
+ {
+   EFI_STATUS  Status;
+   UINTN       Index;
++  VOID        *DescriptorBuffer;
+   UINT8       *RxFullBuffer;
+   UINT8       *TxFullBuffer;
+   UINT64      MaxPacketSize;
+@@ -108,6 +109,8 @@ EmacDxeInitialization (
+   osi_set_rx_buf_len (EmacDriver->osi_dma);
+   MaxPacketSize = EFI_PAGES_TO_SIZE (EFI_SIZE_TO_PAGES (EmacDriver->osi_dma->rx_buf_len));
+ 
++  EmacDriver->PacketPages = EFI_SIZE_TO_PAGES (MaxPacketSize);
++
+   // Allocate TX DMA resources
+   EmacDriver->osi_dma->tx_ring[0] = AllocateZeroPool (sizeof (struct osi_tx_ring));
+   if (EmacDriver->osi_dma->tx_ring[0] == NULL) {
+@@ -124,13 +127,14 @@ EmacDxeInitialization (
+   Status = DmaAllocateBuffer (
+              EfiBootServicesData,
+              EFI_SIZE_TO_PAGES (sizeof (struct osi_tx_desc) * (unsigned long)TX_DESC_CNT),
+-             (VOID *)&EmacDriver->osi_dma->tx_ring[0]->tx_desc
++             &DescriptorBuffer
+              );
+   if (EFI_ERROR (Status)) {
+     DEBUG ((DEBUG_ERROR, "Failed to DMA alloc for Tx desc ring\n"));
+     return Status;
+   }
+ 
++  EmacDriver->osi_dma->tx_ring[0]->tx_desc = DescriptorBuffer;
+   EmacDriver->osi_dma->tx_ring[0]->tx_desc_phy_addr = (UINTN)EmacDriver->osi_dma->tx_ring[0]->tx_desc;
+ 
+   // Allocate RX DMA resources
+@@ -149,13 +153,14 @@ EmacDxeInitialization (
+   Status = DmaAllocateBuffer (
+              EfiBootServicesData,
+              EFI_SIZE_TO_PAGES (sizeof (struct osi_rx_desc) * (unsigned long)RX_DESC_CNT),
+-             (VOID *)&EmacDriver->osi_dma->rx_ring[0]->rx_desc
++             &DescriptorBuffer
+              );
+   if (EFI_ERROR (Status)) {
+     DEBUG ((DEBUG_ERROR, "Failed to DMA alloc for Rx desc ring\n"));
+     return Status;
+   }
+ 
++  EmacDriver->osi_dma->rx_ring[0]->rx_desc = DescriptorBuffer;
+   EmacDriver->osi_dma->rx_ring[0]->rx_desc_phy_addr = (UINTN)EmacDriver->osi_dma->rx_ring[0]->rx_desc;
+ 
+   // Allocate Rx buffers
+@@ -169,6 +174,7 @@ EmacDxeInitialization (
+     return Status;
+   }
+ 
++  EmacDriver->RxAllocation = RxFullBuffer;
+   for (Index = 0; Index < RX_DESC_CNT; Index++) {
+     EmacDriver->osi_dma->rx_ring[0]->rx_swcx[Index].buf_virt_addr = RxFullBuffer + (MaxPacketSize * Index);
+     EmacDriver->osi_dma->rx_ring[0]->rx_swcx[Index].buf_phy_addr  = (UINTN)EmacDriver->osi_dma->rx_ring[0]->rx_swcx[Index].buf_virt_addr;
+@@ -185,9 +191,63 @@ EmacDxeInitialization (
+     return Status;
+   }
+ 
++  EmacDriver->TxAllocation = TxFullBuffer;
+   for (Index = 0; Index < TX_DESC_CNT; Index++) {
+     EmacDriver->tx_buffers[Index] = TxFullBuffer + (MaxPacketSize * Index);
+   }
+ 
+   return Status;
+ }
++
++// Binding teardown only, after DMA is quiescent. Packet descriptors can
++// be recycled; use the original allocation bases, not a current descriptor.
++VOID
++EmacReleaseResources (
++  IN EMAC_DRIVER  *Driver
++  )
++{
++  struct osi_tx_ring  *Tx;
++  struct osi_rx_ring  *Rx;
++
++  if (Driver->osi_dma != NULL) {
++    Tx = Driver->osi_dma->tx_ring[0];
++    Rx = Driver->osi_dma->rx_ring[0];
++    if (Driver->TxAllocation != NULL) {
++      DmaFreeBuffer (Driver->PacketPages * TX_DESC_CNT, Driver->TxAllocation);
++    }
++
++    if (Driver->RxAllocation != NULL) {
++      DmaFreeBuffer (Driver->PacketPages * RX_DESC_CNT, Driver->RxAllocation);
++    }
++
++    if (Rx != NULL) {
++      if (Rx->rx_desc != NULL) {
++        DmaFreeBuffer (EFI_SIZE_TO_PAGES (sizeof (*Rx->rx_desc) * RX_DESC_CNT), Rx->rx_desc);
++      }
++
++      if (Rx->rx_swcx != NULL) {
++        FreePool (Rx->rx_swcx);
++      }
++
++      FreePool (Rx);
++    }
++
++    if (Tx != NULL) {
++      if (Tx->tx_desc != NULL) {
++        DmaFreeBuffer (EFI_SIZE_TO_PAGES (sizeof (*Tx->tx_desc) * TX_DESC_CNT), Tx->tx_desc);
++      }
++
++      if (Tx->tx_swcx != NULL) {
++        FreePool (Tx->tx_swcx);
++      }
++
++      FreePool (Tx);
++    }
++
++    osi_release_dma (Driver->osi_dma);
++  }
++
++  if (Driver->osi_core != NULL) {
++    osi_release_core (Driver->osi_core);
++  }
++}
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.h b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.h
+index 9192f31e..8a8952cf 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.h
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.h
+@@ -22,12 +22,21 @@
+ typedef struct {
+   struct osi_core_priv_data     *osi_core;
+   struct osi_dma_priv_data      *osi_dma;
++  VOID                          *RxAllocation;
++  VOID                          *TxAllocation;
++  UINTN                         PacketPages;
++  BOOLEAN                       DmaExposed;
+   void                          *tx_buffers[TX_DESC_CNT];
+   void                          *tx_completed_buffer;
+   const struct osi_rx_pkt_cx    *rxpkt_cx;
+   struct osi_rx_swcx            *rx_pkt_swcx;
+ } EMAC_DRIVER;
+ 
++VOID
++EmacReleaseResources (
++  IN EMAC_DRIVER  *Driver
++  );
++
+ EFI_STATUS
+ EFIAPI
+ EmacDxeInitialization (
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index 03e41be4..323b5c4f 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -24,6 +24,7 @@
+ #include <Library/NetLib.h>
+ #include <Library/TegraPlatformInfoLib.h>
+ #include <Protocol/Eeprom.h>
++#include <Protocol/ResetNodeProtocol.h>
+ #include <Library/FdtLib.h>
+ 
+ #include "DwEqosSnpDxe.h"
+@@ -94,6 +95,9 @@ ReleaseEqosDriver (
+   IN SIMPLE_NETWORK_DRIVER  *Snp
+   )
+ {
++  EFI_STATUS                  Status;
++  NVIDIA_RESET_NODE_PROTOCOL  *Reset;
++
+   if (Snp->ExitBootServiceEvent != NULL) {
+     gBS->CloseEvent (Snp->ExitBootServiceEvent);
+   }
+@@ -103,6 +107,16 @@ ReleaseEqosDriver (
+   }
+ 
+   StopEqosDma (Snp);
++  if (Snp->MacDriver.DmaExposed) {
++    // OSI stop clears run bits but doesn't wait for outstanding accesses.
++    Status = gBS->HandleProtocol (Snp->ControllerHandle, &gNVIDIAResetNodeProtocolGuid, (VOID **)&Reset);
++    if (EFI_ERROR (Status) || (Reset->Resets == 0) || EFI_ERROR (Reset->ModuleResetAll (Reset))) {
++      DEBUG ((DEBUG_ERROR, "%a: retaining DMA resources, reset not confirmed\n", __FUNCTION__));
++      return;
++    }
++  }
++
++  EmacReleaseResources (&Snp->MacDriver);
+   FreePages (Snp, EFI_SIZE_TO_PAGES (sizeof (SIMPLE_NETWORK_DRIVER)));
+ }
+ 
+@@ -600,12 +614,15 @@ DeviceDiscoveryNotify (
+         goto StartFailed;
+       }
+ 
++      Snp->ControllerHandle = ControllerHandle;
++
+       // T194 needs enhanced addressing programmed before starting DMA.
+       if (T194Eqos && (osi_hw_core_init (Snp->MacDriver.osi_core) != 0)) {
+         Status = EFI_DEVICE_ERROR;
+         goto StartFailed;
+       }
+ 
++      Snp->MacDriver.DmaExposed = TRUE;
+       if (osi_hw_dma_init (Snp->MacDriver.osi_dma) != 0) {
+         DEBUG ((DEBUG_ERROR, "Failed to initialize MAC DMA\n"));
+         Status = EFI_DEVICE_ERROR;
+@@ -649,7 +666,6 @@ DeviceDiscoveryNotify (
+         goto StartFailed;
+       }
+ 
+-      Snp->ControllerHandle = ControllerHandle;
+       return EFI_SUCCESS;
+ 
+ StartFailed:
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.inf b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.inf
+index b2a8ced9..dd87de7a 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.inf
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.inf
+@@ -89,6 +89,7 @@
+ 
+ [Protocols]
+   gEdkiiNonDiscoverableDeviceProtocolGuid
++  gNVIDIAResetNodeProtocolGuid
+   gNVIDIAClockNodeProtocolGuid
+   gArmScmiClock2ProtocolGuid
+   gEmbeddedGpioProtocolGuid
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/include/osi_core.h b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/include/osi_core.h
+index c55b6194..3d099fe9 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/include/osi_core.h
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/include/osi_core.h
+@@ -2599,8 +2599,6 @@ osi_read_phy_reg_dt (
+ 
+ #endif /* PHY_PROG */
+ 
+-#ifdef FSI_EQOS_SUPPORT
+-
+ /**
+  * @brief
+  * Description: Release the osi_core data structure.
+@@ -2630,8 +2628,6 @@ osi_release_core (
+   struct osi_core_priv_data  *osi_core
+   );
+ 
+-#endif
+-
+ /**
+  * @brief
+  * Description: Initialiation of EQoS XPCS IP.
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/include/osi_dma.h b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/include/osi_dma.h
+index 0c778ed6..bd8ac358 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/include/osi_dma.h
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/include/osi_dma.h
+@@ -1889,8 +1889,6 @@ osi_get_dma (
+   void
+   );
+ 
+-#ifdef FSI_EQOS_SUPPORT
+-
+ /**
+  * @brief
+  * Description: Release osi_dma data structure.
+@@ -1918,6 +1916,4 @@ osi_release_dma (
+   struct osi_dma_priv_data  *osi_dma
+   );
+ 
+-#endif /* FSI_EQOS_SUPPORT */
+-
+ #endif /* INCLUDED_OSI_DMA_H */
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osi/core/osi_core.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osi/core/osi_core.c
+index ab22bdf8..141fc719 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osi/core/osi_core.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osi/core/osi_core.c
+@@ -98,7 +98,6 @@ fail:
+   return osi_core;
+ }
+ 
+-#ifdef FSI_EQOS_SUPPORT
+ nve32_t
+ osi_release_core (
+   struct osi_core_priv_data  *osi_core
+@@ -124,8 +123,6 @@ fail:
+   return ret;
+ }
+ 
+-#endif /* FSI_EQOS_SUPPORT */
+-
+ struct osi_core_priv_data *
+ get_role_pointer (
+   nveu32_t  role
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osi/dma/osi_dma.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osi/dma/osi_dma.c
+index 3ea22f96..071c61b5 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osi/dma/osi_dma.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/nvethernetrm/osi/dma/osi_dma.c
+@@ -206,7 +206,6 @@ fail:
+   return osi_dma;
+ }
+ 
+-#ifdef FSI_EQOS_SUPPORT
+ nve32_t
+ osi_release_dma (
+   struct osi_dma_priv_data  *osi_dma
+@@ -232,8 +231,6 @@ fail:
+   return ret;
+ }
+ 
+-#endif /* FSI_EQOS_SUPPORT */
+-
+ /**
+  * @brief Function to validate input arguments of API.
+  *

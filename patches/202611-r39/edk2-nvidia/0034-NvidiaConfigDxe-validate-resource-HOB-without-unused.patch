@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:16:21 -0500
+Subject: [PATCH] NvidiaConfigDxe: validate resource HOB without unused lookup
+
+
+diff --git a/Silicon/NVIDIA/Drivers/NvidiaConfigDxe/NvidiaConfigDxe.c b/Silicon/NVIDIA/Drivers/NvidiaConfigDxe/NvidiaConfigDxe.c
+index 717955ab..708a5d10 100644
+--- a/Silicon/NVIDIA/Drivers/NvidiaConfigDxe/NvidiaConfigDxe.c
++++ b/Silicon/NVIDIA/Drivers/NvidiaConfigDxe/NvidiaConfigDxe.c
+@@ -1945,18 +1945,15 @@ SyncHiiSettings (
+ {
+   UINTN                         Index;
+   VOID                          *Hob;
+-  TEGRA_PLATFORM_RESOURCE_INFO  *PlatformResourceInfo = NULL;
+   UINTN                         AvailableSockets;
+   UINTN                         SymmetricalActiveCoresPerSocket;
+   UINTN                         OverflowActiveCoresPerSocket;
+   UINTN                         TotalEnabledCores;
+ 
+   Hob = GetFirstGuidHob (&gNVIDIAPlatformResourceDataGuid);
+-  if ((Hob != NULL) &&
+-      (GET_GUID_HOB_DATA_SIZE (Hob) == sizeof (TEGRA_PLATFORM_RESOURCE_INFO)))
++  if ((Hob == NULL) ||
++      (GET_GUID_HOB_DATA_SIZE (Hob) != sizeof (TEGRA_PLATFORM_RESOURCE_INFO)))
+   {
+-    PlatformResourceInfo = (TEGRA_PLATFORM_RESOURCE_INFO *)GET_GUID_HOB_DATA (Hob);
+-  } else {
+     DEBUG ((DEBUG_ERROR, "Failed to get platform resource data\n"));
+     ASSERT (FALSE);
+   }

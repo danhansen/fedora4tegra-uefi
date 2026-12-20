@@ -1,0 +1,208 @@
+From 632a8d0208b9b47a2204b1a57db80109e07fd1fd Mon Sep 17 00:00:00 2001
+From: Jeff Brasen <jbrasen@nvidia.com>
+Date: Sun, 13 Dec 2026 19:22:33 -0500
+Subject: [PATCH] fix(eqos): check PHY register reads on Xavier
+
+Backport NVIDIA ea667081e4d3075186360d6bea8a59ee67974f24 from uefi-202609.0. Keep the common SNP, OUI, Marvell and Realtek changes. Omit unrelated MGBE and Micrel devices and retain the R35 license headers.
+
+Signed-off-by: Jeff Brasen <jbrasen@nvidia.com>
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
+index 11f00afc08e30b83bce38c7e54e47b0d3441165c..be198c15fbc761adc9205544bc06b6328668df95 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
+@@ -997,6 +997,8 @@ SnpGetStatus (
+   SIMPLE_NETWORK_DRIVER  *Snp;
+   UINT32                 more_data_avail;
+ 
++  more_data_avail = 0;
++
+   Snp = INSTANCE_FROM_SNP_THIS (This);
+ 
+   // Check preliminaries
+@@ -1307,8 +1309,9 @@ SnpReceive (
+   UINT32                 more_data_avail;
+   BOOLEAN                ReleasePacket;
+ 
+-  ReleasePacket = FALSE;
+-  Snp           = INSTANCE_FROM_SNP_THIS (This);
++  more_data_avail = 0;
++  ReleasePacket   = FALSE;
++  Snp             = INSTANCE_FROM_SNP_THIS (This);
+ 
+   // Check preliminaries
+   if ((This == NULL) || (Data == NULL)) {
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyDxeUtil.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyDxeUtil.c
+index e662e1c7467ec872fe164244ebe4731d0f5a2fa0..b647c512cbfbe3292021acf952b80355c147871c 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyDxeUtil.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyDxeUtil.c
+@@ -147,6 +147,8 @@ PhySoftReset (
+   UINT32      Data32;
+   EFI_STATUS  Status;
+ 
++  Data32 = 0;
++
+   DEBUG ((DEBUG_INFO, "SNP:PHY: %a ()\r\n", __FUNCTION__));
+ 
+   // PHY Basic Control Register reset
+@@ -187,12 +189,23 @@ PhyGetOui (
+   IN  PHY_DRIVER  *PhyDriver
+   )
+ {
+-  UINT32  OuiMsb;
+-  UINT32  OuiLsb;
+-  UINT32  Oui;
++  UINT32      OuiMsb;
++  UINT32      OuiLsb;
++  UINT32      Oui;
++  EFI_STATUS  Status;
+ 
+-  PhyRead (PhyDriver, PAGE_PHY, (REG_PHY_IDENTIFIER_1), &OuiMsb);
+-  PhyRead (PhyDriver, PAGE_PHY, (REG_PHY_IDENTIFIER_2), &OuiLsb);
++  OuiMsb = 0;
++  OuiLsb = 0;
++
++  Status = PhyRead (PhyDriver, PAGE_PHY, (REG_PHY_IDENTIFIER_1), &OuiMsb);
++  if (EFI_ERROR (Status)) {
++    return 0;
++  }
++
++  Status = PhyRead (PhyDriver, PAGE_PHY, (REG_PHY_IDENTIFIER_2), &OuiLsb);
++  if (EFI_ERROR (Status)) {
++    return 0;
++  }
+ 
+   if (PhyDriver->MgbeDevice) {
+     Oui = (OuiMsb << 16) | (OuiLsb);
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyMarvell.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyMarvell.c
+index 9160a410689e3808b6591e4635a3dd2138024158..8e7f529dedab8851e9e46d111238a6d80ef3ab75 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyMarvell.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyMarvell.c
+@@ -97,12 +97,19 @@ PhyMarvellStartAutoNeg (
+   IN  PHY_DRIVER  *PhyDriver
+   )
+ {
+-  UINT32  Data32;
++  UINT32      Data32;
++  EFI_STATUS  Status;
+ 
+   DEBUG ((DEBUG_INFO, "SNP:PHY: %a ()\r\n", __FUNCTION__));
+ 
+   PhyDriver->AutoNegState = PHY_AUTONEG_RUNNING;
+-  PhyRead (PhyDriver, PAGE_COPPER, REG_COPPER_CONTROL, &Data32);
++
++  Data32 = 0;
++  Status = PhyRead (PhyDriver, PAGE_COPPER, REG_COPPER_CONTROL, &Data32);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++
+   Data32 |= COPPER_CONTROL_ENABLE_AUTO_NEG | COPPER_RESTART_AUTO_NEG | COPPER_CONTROL_RESET;
+ 
+   return PhyWrite (PhyDriver, PAGE_COPPER, REG_COPPER_CONTROL, Data32);
+@@ -265,17 +272,31 @@ PhyMarvellDetectLink (
+   IN  PHY_DRIVER  *PhyDriver
+   )
+ {
+-  UINT32  Data32;
++  UINT32      Data32;
++  EFI_STATUS  Status;
++
++  Data32 = 0;
+ 
+   if (PhyDriver->PhyOldLink == LINK_DOWN) {
+-    PhyRead (PhyDriver, PAGE_COPPER, REG_COPPER_INTR_STATUS, &Data32);
++    Status = PhyRead (PhyDriver, PAGE_COPPER, REG_COPPER_INTR_STATUS, &Data32);
++    if (EFI_ERROR (Status)) {
++      DEBUG ((DEBUG_ERROR, "%a: Failed to read COPPER_INTR_STATUS register: %r\r\n", __FUNCTION__, Status));
++      PhyDriver->PhyCurrentLink = LINK_DOWN;
++      return;
++    }
++
+     if ((Data32 & 0xC00) == 0xC00) {
+       PhyDriver->StartAutoNeg (PhyDriver);
+       PhyDriver->CheckAutoNeg (PhyDriver);
+     }
+   }
+ 
+-  PhyRead (PhyDriver, PAGE_COPPER, REG_COPPER_STATUS1, &Data32);
++  Status = PhyRead (PhyDriver, PAGE_COPPER, REG_COPPER_STATUS1, &Data32);
++  if (EFI_ERROR (Status)) {
++    DEBUG ((DEBUG_ERROR, "%a: Failed to read COPPER_STATUS1 register: %r\r\n", __FUNCTION__, Status));
++    PhyDriver->PhyCurrentLink = LINK_DOWN;
++    return;
++  }
+ 
+   if ((Data32 & COPPER_STATUS1_LINK_STATUS) == 0) {
+     PhyDriver->PhyCurrentLink = LINK_DOWN;
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyRealtek.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyRealtek.c
+index 459412c9827d0f2c37e7bf2dc8cc6f41a7fd56fd..c9ee51f3631fe9be0248dc9ea879d141779ed2cc 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyRealtek.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/PhyRealtek.c
+@@ -56,18 +56,29 @@ PhyRealtekStartAutoNeg (
+   IN  PHY_DRIVER  *PhyDriver
+   )
+ {
+-  UINT32  Data32;
++  UINT32      Data32;
++  EFI_STATUS  Status;
+ 
+   DEBUG ((DEBUG_INFO, "SNP:PHY: %a ()\r\n", __FUNCTION__));
+   PhyDriver->AutoNegState = PHY_AUTONEG_RUNNING;
+ 
+   /* Advertise 1000 MBPS full duplex mode */
+-  PhyRead (PhyDriver, PAGE_PHY, REG_PHY_GB_CONTROL, &Data32);
++  Data32 = 0;
++  Status = PhyRead (PhyDriver, PAGE_PHY, REG_PHY_GB_CONTROL, &Data32);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++
+   Data32 |= REG_PHY_GB_CONTROL_ADVERTISE_1000_BASE_T_FULL;
+   PhyWrite (PhyDriver, PAGE_PHY, REG_PHY_GB_CONTROL, Data32);
+ 
+   /* Advertise 100, 10 MBPS with full and half duplex mode */
+-  PhyRead (PhyDriver, PAGE_PHY, REG_PHY_AUTONEG_ADVERTISE, &Data32);
++  Data32 = 0;
++  Status = PhyRead (PhyDriver, PAGE_PHY, REG_PHY_AUTONEG_ADVERTISE, &Data32);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++
+   Data32 |= REG_PHY_AUTONEG_ADVERTISE_100_BASE_T4      |
+             REG_PHY_AUTONEG_ADVERTISE_100_BASE_TX_FULL |
+             REG_PHY_AUTONEG_ADVERTISE_100_BASE_TX_HALF |
+@@ -77,7 +88,12 @@ PhyRealtekStartAutoNeg (
+ 
+   DEBUG ((DEBUG_INFO, "SNP:PHY: %a: Start auto-negotiation\r\n", __FUNCTION__));
+ 
+-  PhyRead (PhyDriver, PAGE_PHY, REG_PHY_CONTROL, &Data32);
++  Data32 = 0;
++  Status = PhyRead (PhyDriver, PAGE_PHY, REG_PHY_CONTROL, &Data32);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++
+   Data32 |= REG_PHY_CONTROL_AUTO_NEGOTIATION_ENABLE | REG_PHY_CONTROL_RESTART_AUTO_NEGOTIATION;
+ 
+   return PhyWrite (PhyDriver, PAGE_PHY, REG_PHY_CONTROL, Data32);
+@@ -186,9 +202,17 @@ PhyRealtekDetectLink (
+   IN  PHY_DRIVER  *PhyDriver
+   )
+ {
+-  UINT32  Data32;
++  UINT32      Data32;
++  EFI_STATUS  Status;
++
++  Data32 = 0;
+ 
+-  PhyRead (PhyDriver, PAGE_A43, REG_PHYSR, &Data32);
++  Status = PhyRead (PhyDriver, PAGE_A43, REG_PHYSR, &Data32);
++  if (EFI_ERROR (Status)) {
++    DEBUG ((DEBUG_ERROR, "%a: Failed to read PHYSR register: %r\r\n", __FUNCTION__, Status));
++    PhyDriver->PhyCurrentLink = LINK_DOWN;
++    return;
++  }
+ 
+   if ((Data32 & PHYSR_LINK) == 0) {
+     PhyDriver->PhyCurrentLink = LINK_DOWN;

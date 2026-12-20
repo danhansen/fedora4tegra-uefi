@@ -1,0 +1,71 @@
+From 6a43e8b798815cfeb9c3db3c032995c7504aac64 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:21:39 -0500
+Subject: [PATCH] Jetson: seed EFI RNG from the Tegra Security Engine
+
+
+diff --git a/Platform/NVIDIA/Jetson/Jetson.dsc.inc b/Platform/NVIDIA/Jetson/Jetson.dsc.inc
+index 498e58bcc3ffc85a1ad4ae9a8a111c9c726ccd18..f940bc6c9b523d6905925a8daee099f875fc1bca 100644
+--- a/Platform/NVIDIA/Jetson/Jetson.dsc.inc
++++ b/Platform/NVIDIA/Jetson/Jetson.dsc.inc
+@@ -285,7 +285,10 @@
+   Silicon/NVIDIA/Drivers/TegraControllerEnableDxe/TegraControllerEnableDxe.inf
+ 
+   #Security drivers
+-  SecurityPkg/RandomNumberGenerator/RngDxe/RngDxe.inf
++  SecurityPkg/RandomNumberGenerator/RngDxe/RngDxe.inf {
++    <LibraryClasses>
++      RngLib|Silicon/NVIDIA/Library/SeRngLib/SeRngLib.inf
++  }
+   SecurityPkg/Hash2DxeCrypto/Hash2DxeCrypto.inf
+   SecurityPkg/Pkcs7Verify/Pkcs7VerifyDxe/Pkcs7VerifyDxe.inf
+ 
+diff --git a/Silicon/NVIDIA/Library/SeRngLib/SeRng.c b/Silicon/NVIDIA/Library/SeRngLib/SeRng.c
+index d3030cc784c6303b0ed17c15bcd3b04ddee7f7db..aec7b66ede677f4e2214e40b6d86eba4ac19d17c 100644
+--- a/Silicon/NVIDIA/Library/SeRngLib/SeRng.c
++++ b/Silicon/NVIDIA/Library/SeRngLib/SeRng.c
+@@ -9,9 +9,11 @@
+ 
+ **/
+ 
++#include <Uefi.h>
+ #include <Library/BaseLib.h>
+ #include <Library/BaseMemoryLib.h>
+ #include <Library/DebugLib.h>
++#include <Library/RngLib.h>
+ #include <Protocol/SeRngProtocol.h>
+ #include <Library/UefiBootServicesTableLib.h>
+ 
+@@ -35,12 +37,31 @@ SeRngLibConstructor (
+   Status = gBS->LocateProtocol (&gNVIDIASeRngProtocolGuid, NULL, (VOID **)&mRngProtocol);
+ 
+   if (EFI_ERROR (Status)) {
+-    DEBUG ((EFI_D_ERROR, "%a: Failed to locate RNG protocol (%r)\r\n", __FUNCTION__, Status));
++    DEBUG ((DEBUG_ERROR, "%a: Failed to locate RNG protocol (%r)\r\n", __FUNCTION__, Status));
+   }
+ 
+   return Status;
+ }
+ 
++/** Identify NVIDIA SE output without claiming raw entropy or an Arm TRNG. **/
++EFI_STATUS
++EFIAPI
++GetRngGuid (
++  GUID  *RngGuid
++  )
++{
++  if (RngGuid == NULL) {
++    return EFI_INVALID_PARAMETER;
++  }
++
++  if (mRngProtocol == NULL) {
++    return EFI_UNSUPPORTED;
++  }
++
++  CopyGuid (RngGuid, &gNVIDIASeRngProtocolGuid);
++  return EFI_SUCCESS;
++}
++
+ /**
+   Generates a 16-bit random number.
+ 

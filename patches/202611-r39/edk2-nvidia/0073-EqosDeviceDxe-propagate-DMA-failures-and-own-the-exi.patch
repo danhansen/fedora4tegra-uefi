@@ -1,0 +1,378 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:01:17 -0500
+Subject: [PATCH] EqosDeviceDxe: propagate DMA failures and own the exit event
+ for the full binding lifetime
+
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
+index c32b6732..0b3e2151 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
+@@ -188,13 +188,11 @@ SnpInitialize (
+     DEBUG ((DEBUG_INFO, "SNP:DXE: Link is Down - Network Cable is not plugged in?\r\n"));
+   }
+ 
+-  // Prevent calling Auto Neg on Exit Boot Services
+-  if (Snp->ExitBootServiceEvent != NULL) {
+-    gBS->CloseEvent (Snp->ExitBootServiceEvent);
+-  }
+-
+   if (!Snp->DmaInitialized) {
+-    osi_hw_dma_init (Snp->MacDriver.osi_dma);
++    if (osi_hw_dma_init (Snp->MacDriver.osi_dma) != 0) {
++      return EFI_DEVICE_ERROR;
++    }
++
+     Snp->DmaInitialized = TRUE;
+   }
+ 
+@@ -240,7 +238,6 @@ SnpReset (
+   EFI_STATUS             Status;
+   SIMPLE_NETWORK_DRIVER  *Snp;
+ 
+-  Snp = INSTANCE_FROM_SNP_THIS (This);
+ 
+   DEBUG ((DEBUG_INFO, "SNP:DXE: %a ()\r\n", __FUNCTION__));
+ 
+@@ -250,6 +247,7 @@ SnpReset (
+   }
+ 
+   // First check that driver has not already been initialized
++  Snp = INSTANCE_FROM_SNP_THIS (This);
+   if (Snp->SnpMode.State == EfiSimpleNetworkStarted) {
+     return EFI_DEVICE_ERROR;
+   } else if (Snp->SnpMode.State == EfiSimpleNetworkStopped) {
+@@ -264,11 +262,15 @@ SnpReset (
+   // Initiate a PHY reset
+   Status = PhySoftReset (&Snp->PhyDriver);
+   if (EFI_ERROR (Status)) {
+-    Snp->SnpMode.State = EfiSimpleNetworkStopped;
+-    return EFI_NOT_STARTED;
++    Snp->SnpMode.State = EfiSimpleNetworkStarted;
++    return EFI_DEVICE_ERROR;
++  }
++
++  if (osi_hw_dma_init (Snp->MacDriver.osi_dma) != 0) {
++    Snp->SnpMode.State = EfiSimpleNetworkStarted;
++    return EFI_DEVICE_ERROR;
+   }
+ 
+-  osi_hw_dma_init (Snp->MacDriver.osi_dma);
+   Snp->DmaInitialized = TRUE;
+ 
+   hw_start_mac (Snp->MacDriver.osi_core);
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.c
+index bbb7e27e..f9286236 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EmacDxeUtil.c
+@@ -97,10 +97,12 @@ EmacDxeInitialization (
+ 
+   if (osi_init_core_ops (EmacDriver->osi_core) != 0) {
+     DEBUG ((DEBUG_ERROR, "unable to get osi_core ops\n"));
++    return EFI_DEVICE_ERROR;
+   }
+ 
+   if (osi_init_dma_ops (EmacDriver->osi_dma) != 0) {
+     DEBUG ((DEBUG_ERROR, "unable to get osi_dma ops\n"));
++    return EFI_DEVICE_ERROR;
+   }
+ 
+   osi_set_rx_buf_len (EmacDriver->osi_dma);
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index e540a56c..920ff5c6 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -71,6 +71,38 @@ SIMPLE_NETWORK_DEVICE_PATH  PathTemplate = {
+   }
+ };
+ 
++// Binding can start DMA before the first SNP client calls Initialize.
++STATIC
++VOID
++StopEqosDma (
++  IN SIMPLE_NETWORK_DRIVER  *Snp
++  )
++{
++  if (Snp->DmaInitialized) {
++    hw_stop_mac (Snp->MacDriver.osi_core);
++    osi_hw_dma_deinit (Snp->MacDriver.osi_dma);
++    Snp->DmaInitialized = FALSE;
++  }
++}
++
++STATIC
++VOID
++ReleaseEqosDriver (
++  IN SIMPLE_NETWORK_DRIVER  *Snp
++  )
++{
++  if (Snp->ExitBootServiceEvent != NULL) {
++    gBS->CloseEvent (Snp->ExitBootServiceEvent);
++  }
++
++  if (Snp->AcpiNotifyEvent != NULL) {
++    gBS->CloseEvent (Snp->AcpiNotifyEvent);
++  }
++
++  StopEqosDma (Snp);
++  FreePages (Snp, EFI_SIZE_TO_PAGES (sizeof (SIMPLE_NETWORK_DRIVER)));
++}
++
+ /**
+   On Exit Boot Services Event notification handler.
+ 
+@@ -101,10 +133,11 @@ OnExitBootServices (
+   }
+ 
+   // closing event
+-  gBS->CloseEvent (Snp->ExitBootServiceEvent);
++  gBS->CloseEvent (Event);
++  Snp->ExitBootServiceEvent = NULL;
+ 
+   Status = EfiGetSystemConfigurationTable (&gEfiAcpiTableGuid, &AcpiBase);
+-  if (!EFI_ERROR (Status)) {
++  if (!EFI_ERROR (Status) && (Snp->SnpMode.State != EfiSimpleNetworkInitialized)) {
+     // Check for Auto Neg completion
+     Snp->PhyDriver.CheckAutoNeg (&Snp->PhyDriver);
+ 
+@@ -116,7 +149,7 @@ OnExitBootServices (
+     }
+   }
+ 
+-  SnpShutdown (&Snp->Snp);
++  StopEqosDma (Snp);
+ 
+   return;
+ }
+@@ -183,14 +216,13 @@ DeviceDiscoveryNotify (
+   SIMPLE_NETWORK_DRIVER        *Snp;
+   EFI_SIMPLE_NETWORK_PROTOCOL  *SnpProtocol;
+   EFI_SIMPLE_NETWORK_MODE      *SnpMode;
+-  SIMPLE_NETWORK_DEVICE_PATH   *DevicePath;
++  SIMPLE_NETWORK_DEVICE_PATH   DevicePath;
+   EFI_DEVICE_PATH_PROTOCOL     *DevicePathOrig;
+   CONST UINT32                 *ResetGpioProp;
+   NON_DISCOVERABLE_DEVICE      *Device;
+   BOOLEAN                      FlipResetMode;
+   UINT32                       PhyNodeHandle;
+   INT32                        PhyNodeOffset;
+-  INT32                        OsiReturn;
+   INT32                        MacRegionIndex;
+   INT32                        XpcsRegionIndex;
+   CONST VOID                   *Property;
+@@ -252,10 +284,7 @@ DeviceDiscoveryNotify (
+       T194Eqos        = (TegraGetChipID () == T194_CHIP_ID);
+       Snp->MaxAddress = T194Eqos ? BIT39 - 1 : BIT41 - 1;
+ 
+-      DevicePath = (SIMPLE_NETWORK_DEVICE_PATH *)AllocateCopyPool (sizeof (SIMPLE_NETWORK_DEVICE_PATH), &PathTemplate);
+-      if (DevicePath == NULL) {
+-        return EFI_OUT_OF_RESOURCES;
+-      }
++      DevicePath = PathTemplate;
+ 
+       // Initialized signature (used by INSTANCE_FROM_SNP_THIS macro)
+       Snp->Signature = SNP_DRIVER_SIGNATURE;
+@@ -282,7 +311,8 @@ DeviceDiscoveryNotify (
+       Status = DeviceDiscoveryGetMmioRegion (ControllerHandle, (UINTN)MacRegionIndex, &Snp->MacBase, &RegionSize);
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "%a: Unable to locate address range\n", __FUNCTION__));
+-        return EFI_UNSUPPORTED;
++        Status = EFI_UNSUPPORTED;
++        goto StartFailed;
+       }
+ 
+       // Assign Adapter Information Protocol Pointers
+@@ -354,9 +384,10 @@ DeviceDiscoveryNotify (
+       ZeroMem (&SnpMode->CurrentAddress, sizeof (SnpMode->CurrentAddress));
+ 
+       Property = FdtGetProp (DeviceTreeNode->DeviceTreeBase, DeviceTreeNode->NodeOffset, "mac-address", &PropertySize);
+-      if (Property == NULL) {
++      if ((Property == NULL) || (PropertySize != NET_ETHER_ADDR_LEN)) {
+         DEBUG ((DEBUG_ERROR, "%a: no mac-address for %a\n", __FUNCTION__, FdtGetName (DeviceTreeNode->DeviceTreeBase, DeviceTreeNode->NodeOffset, NULL)));
+-        return EFI_DEVICE_ERROR;
++        Status = EFI_DEVICE_ERROR;
++        goto StartFailed;
+       }
+ 
+       MacAddress = (UINT8 *)Property;
+@@ -366,8 +397,8 @@ DeviceDiscoveryNotify (
+       CopyMem (&SnpMode->CurrentAddress, &SnpMode->PermanentAddress, sizeof (EFI_MAC_ADDRESS));
+ 
+       // Assign fields for device path
+-      CopyMem (&DevicePath->MacAddrDP.MacAddress, &Snp->Snp.Mode->CurrentAddress, NET_ETHER_ADDR_LEN);
+-      DevicePath->MacAddrDP.IfType = Snp->Snp.Mode->IfType;
++      CopyMem (&DevicePath.MacAddrDP.MacAddress, &Snp->Snp.Mode->CurrentAddress, NET_ETHER_ADDR_LEN);
++      DevicePath.MacAddrDP.IfType = Snp->Snp.Mode->IfType;
+       // Update the device path to add MAC node
+       Status = gBS->HandleProtocol (
+                       ControllerHandle,
+@@ -392,7 +423,7 @@ DeviceDiscoveryNotify (
+ 
+         if (!MacPresent) {
+           EFI_DEVICE_PATH_PROTOCOL  *NewPath;
+-          NewPath = AppendDevicePath (DevicePathOrig, (EFI_DEVICE_PATH_PROTOCOL *)DevicePath);
++          NewPath = AppendDevicePath (DevicePathOrig, (EFI_DEVICE_PATH_PROTOCOL *)&DevicePath);
+           if (NewPath != NULL) {
+             Status = gBS->UninstallMultipleProtocolInterfaces (
+                             ControllerHandle,
+@@ -462,7 +493,8 @@ DeviceDiscoveryNotify (
+             ) != 0)
+       {
+         DEBUG ((DEBUG_ERROR, "Failed to get device tree path\r\n"));
+-        return EFI_DEVICE_ERROR;
++        Status = EFI_DEVICE_ERROR;
++        goto StartFailed;
+       }
+ 
+       Status = gBS->CreateEventEx (
+@@ -475,7 +507,7 @@ DeviceDiscoveryNotify (
+                       );
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "Failed to register for ACPI installation\r\n"));
+-        return Status;
++        goto StartFailed;
+       }
+ 
+       Snp->PhyDriver.MgbeDevice = CompareGuid (Device->Type, &gDwMgbeNetNonDiscoverableDeviceGuid);
+@@ -483,7 +515,8 @@ DeviceDiscoveryNotify (
+       Property = FdtGetProp (DeviceTreeNode->DeviceTreeBase, DeviceTreeNode->NodeOffset, "compatible", NULL);
+       if (Property == NULL) {
+         DEBUG ((DEBUG_ERROR, "%a: No compatible\n", __FUNCTION__));
+-        return EFI_DEVICE_ERROR;
++        Status = EFI_DEVICE_ERROR;
++        goto StartFailed;
+       }
+ 
+       T26xMgbe = (AsciiStrCmp ((CONST CHAR8 *)Property, "nvidia,tegra264-mgbe") == 0);
+@@ -503,13 +536,15 @@ DeviceDiscoveryNotify (
+             (UINTN)DeviceTreeNode->NodeOffset,
+             FdtStrerror (XpcsRegionIndex)
+             ));
+-          return EFI_UNSUPPORTED;
++          Status = EFI_UNSUPPORTED;
++          goto StartFailed;
+         }
+ 
+         Status = DeviceDiscoveryGetMmioRegion (ControllerHandle, (UINTN)XpcsRegionIndex, &Snp->XpcsBase, &RegionSize);
+         if (EFI_ERROR (Status)) {
+           DEBUG ((DEBUG_ERROR, "%a: Unable to locate address range\n", __FUNCTION__));
+-          return EFI_UNSUPPORTED;
++          Status = EFI_UNSUPPORTED;
++          goto StartFailed;
+         }
+ 
+         Status = EmacDxeInitialization (
+@@ -524,7 +559,8 @@ DeviceDiscoveryNotify (
+ 
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "SNP:DXE: Failed to initialize EMAC\n"));
+-        return EFI_DEVICE_ERROR;
++        Status = EFI_DEVICE_ERROR;
++        goto StartFailed;
+       }
+ 
+       SnpMode->MaxPacketSize = Snp->MacDriver.osi_dma->mtu;
+@@ -552,33 +588,31 @@ DeviceDiscoveryNotify (
+       // Init PHY
+       Status = PhyDxeInitialization (&Snp->PhyDriver, &Snp->MacDriver);
+       if (EFI_ERROR (Status)) {
+-        return EFI_DEVICE_ERROR;
++        Status = EFI_DEVICE_ERROR;
++        goto StartFailed;
+       }
+ 
+-      hw_poll_for_swr (Snp->MacDriver.osi_core);
++      if (hw_poll_for_swr (Snp->MacDriver.osi_core) != 0) {
++        Status = EFI_TIMEOUT;
++        goto StartFailed;
++      }
+ 
+-      // T194 may use RX buffers above 4 GiB. Enable enhanced addressing first.
+-      if (T194Eqos) {
+-        OsiReturn = osi_hw_core_init (Snp->MacDriver.osi_core);
+-        if (OsiReturn < 0) {
+-          DEBUG ((DEBUG_ERROR, "Failed to initialize MAC Core: %d\n", OsiReturn));
+-          return EFI_DEVICE_ERROR;
+-        }
++      // T194 needs enhanced addressing programmed before starting DMA.
++      if (T194Eqos && (osi_hw_core_init (Snp->MacDriver.osi_core) != 0)) {
++        Status = EFI_DEVICE_ERROR;
++        goto StartFailed;
+       }
+ 
+-      // Init EMAC DMA
+-      // Ignore error message on these failure to allow OS to initialize controller
+-      OsiReturn = osi_hw_dma_init (Snp->MacDriver.osi_dma);
+-      if (OsiReturn < 0) {
++      if (osi_hw_dma_init (Snp->MacDriver.osi_dma) != 0) {
+         DEBUG ((DEBUG_ERROR, "Failed to initialize MAC DMA\n"));
+-      } else {
+-        Snp->DmaInitialized = TRUE;
+-        if (!T194Eqos) {
+-          OsiReturn = osi_hw_core_init (Snp->MacDriver.osi_core);
+-          if (OsiReturn < 0) {
+-            DEBUG ((DEBUG_ERROR, "Failed to initialize MAC Core: %d\n", OsiReturn));
+-          }
+-        }
++        Status = EFI_DEVICE_ERROR;
++        goto StartFailed;
++      }
++
++      Snp->DmaInitialized = TRUE;
++      if (!T194Eqos && (osi_hw_core_init (Snp->MacDriver.osi_core) != 0)) {
++        Status = EFI_DEVICE_ERROR;
++        goto StartFailed;
+       }
+ 
+       SnpCommitFilters (Snp, TRUE, FALSE);
+@@ -595,7 +629,7 @@ DeviceDiscoveryNotify (
+                       );
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "Failed to create event for auto neg completion upon exiting boot services \r\n"));
+-        return Status;
++        goto StartFailed;
+       }
+ 
+       Status = gBS->InstallMultipleProtocolInterfaces (
+@@ -609,14 +643,14 @@ DeviceDiscoveryNotify (
+ 
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "SNP:DXE: Could not install multiple protocol interfaces\n"));
+-        gBS->CloseEvent (Snp->DeviceTreeNotifyEvent);
+-        gBS->CloseEvent (Snp->AcpiNotifyEvent);
+-        gBS->CloseEvent (Snp->ExitBootServiceEvent);
+-        FreePages (Snp, EFI_SIZE_TO_PAGES (sizeof (SIMPLE_NETWORK_DRIVER)));
+-      } else {
+-        Snp->ControllerHandle = ControllerHandle;
++        goto StartFailed;
+       }
+ 
++      Snp->ControllerHandle = ControllerHandle;
++      return EFI_SUCCESS;
++
++StartFailed:
++      ReleaseEqosDriver (Snp);
+       return Status;
+ 
+     case DeviceDiscoveryDriverBindingStop:
+@@ -631,10 +665,6 @@ DeviceDiscoveryNotify (
+       }
+ 
+       Snp = INSTANCE_FROM_SNP_THIS (SnpProtocol);
+-      gBS->CloseEvent (Snp->DeviceTreeNotifyEvent);
+-      gBS->CloseEvent (Snp->AcpiNotifyEvent);
+-      gBS->CloseEvent (Snp->ExitBootServiceEvent);
+-
+       Status = gBS->UninstallMultipleProtocolInterfaces (
+                       ControllerHandle,
+                       &gEfiSimpleNetworkProtocolGuid,
+@@ -648,7 +678,7 @@ DeviceDiscoveryNotify (
+         return Status;
+       }
+ 
+-      FreePages (Snp, EFI_SIZE_TO_PAGES (sizeof (SIMPLE_NETWORK_DRIVER)));
++      ReleaseEqosDriver (Snp);
+ 
+       return Status;
+ 

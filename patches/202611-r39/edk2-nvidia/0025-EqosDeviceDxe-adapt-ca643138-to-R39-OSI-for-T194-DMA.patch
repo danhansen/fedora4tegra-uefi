@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:12:52 -0500
+Subject: [PATCH] EqosDeviceDxe: adapt ca643138 to R39 OSI for T194 DMA
+ ordering
+
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index e71f6e35..58ad2139 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -557,6 +557,15 @@ DeviceDiscoveryNotify (
+ 
+       hw_poll_for_swr (Snp->MacDriver.osi_core);
+ 
++      // T194 may use RX buffers above 4 GiB. Enable enhanced addressing first.
++      if (CompareGuid (Device->Type, &gDwEqosNetT194NonDiscoverableDeviceGuid)) {
++        OsiReturn = osi_hw_core_init (Snp->MacDriver.osi_core);
++        if (OsiReturn < 0) {
++          DEBUG ((DEBUG_ERROR, "Failed to initialize MAC Core: %d\n", OsiReturn));
++          return EFI_DEVICE_ERROR;
++        }
++      }
++
+       // Init EMAC DMA
+       // Ignore error message on these failure to allow OS to initialize controller
+       OsiReturn = osi_hw_dma_init (Snp->MacDriver.osi_dma);
+@@ -564,9 +573,11 @@ DeviceDiscoveryNotify (
+         DEBUG ((DEBUG_ERROR, "Failed to initialize MAC DMA\n"));
+       } else {
+         Snp->DmaInitialized = TRUE;
+-        OsiReturn           = osi_hw_core_init (Snp->MacDriver.osi_core);
+-        if (OsiReturn < 0) {
+-          DEBUG ((DEBUG_ERROR, "Failed to initialize MAC Core: %d\n", OsiReturn));
++        if (!CompareGuid (Device->Type, &gDwEqosNetT194NonDiscoverableDeviceGuid)) {
++          OsiReturn = osi_hw_core_init (Snp->MacDriver.osi_core);
++          if (OsiReturn < 0) {
++            DEBUG ((DEBUG_ERROR, "Failed to initialize MAC Core: %d\n", OsiReturn));
++          }
+         }
+       }
+ 

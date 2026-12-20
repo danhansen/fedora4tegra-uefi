@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:18:37 -0500
+Subject: [PATCH] ConfigurationManagerData: build SSDT resource helpers only
+ with their ACPI consumers
+
+
+diff --git a/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataDxe.inf b/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataDxe.inf
+index 88c812ee..f92b07ae 100644
+--- a/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataDxe.inf
++++ b/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataDxe.inf
+@@ -25,7 +25,6 @@
+ [Sources]
+   ConfigurationManagerDataDxe.c
+   PlatformASLTablesLib.c
+-  ResourceTokenUtility.c
+ 
+ [Packages]
+   EmbeddedPkg/EmbeddedPkg.dec
+diff --git a/Silicon/NVIDIA/Drivers/ConfigurationManagerData/SsdtTableGenerator/SsdtTableGenerator.inf b/Silicon/NVIDIA/Drivers/ConfigurationManagerData/SsdtTableGenerator/SsdtTableGenerator.inf
+index 8aa175cd..2f374935 100644
+--- a/Silicon/NVIDIA/Drivers/ConfigurationManagerData/SsdtTableGenerator/SsdtTableGenerator.inf
++++ b/Silicon/NVIDIA/Drivers/ConfigurationManagerData/SsdtTableGenerator/SsdtTableGenerator.inf
+@@ -16,6 +16,7 @@
+   CONSTRUCTOR    = RegisterSsdtTableGeneratorParser
+ 
+ [Sources]
++  ../ResourceTokenUtility.c
+   SsdtTableGeneratorParser.c
+   SsdtTableGeneratorParser.h
+ 

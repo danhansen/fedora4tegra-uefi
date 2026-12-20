@@ -1,0 +1,304 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 08:21:46 -0500
+Subject: [PATCH] XhciControllerDxe: restore T194 two-region setup and non-IFR
+ Falcon boot from R36.4.5
+
+
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index f9e16dd7..2f904551 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -740,6 +740,8 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+ !ifdef CONFIG_SOC_T194
+   gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported|FALSE
+   gNVIDIATokenSpaceGuid.PcdDisablePcieInRcm|TRUE
++  # Recovery owns USB and does not supply Xavier host firmware.
++  gNVIDIATokenSpaceGuid.PcdDisableXhciInRcm|TRUE
+   gEfiMdeModulePkgTokenSpaceGuid.PcdPciCrsTimeoutSeconds|1
+ !endif
+ !ifdef CONFIG_ACPI_THERMAL_ZONE_SINGLE
+diff --git a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
+index f41fc2b2..9e0b5bea 100644
+--- a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
+@@ -22,8 +22,6 @@
+ #include <Library/UsbFalconLib.h>
+ #include <Library/TegraPlatformInfoLib.h>
+ #include <Library/TimerLib.h>
+-#include <Library/HobLib.h>
+-#include <Library/PlatformResourceLib.h>
+ #include <Protocol/UsbPadCtl.h>
+ #include <Protocol/UsbFwProtocol.h>
+ #include <Protocol/XhciController.h>
+@@ -46,6 +44,7 @@ NVIDIA_DEVICE_DISCOVERY_CONFIG  gDeviceDiscoverDriverConfig = {
+   .AutoDeassertPg                  = FALSE,
+   .SkipEdkiiNondiscoverableInstall = TRUE,
+   .ThreadedDeviceStart             = FALSE,
++  .DisableInRcm                    = FixedPcdGetBool (PcdDisableXhciInRcm),
+ };
+ 
+ /* XhciController Protocol Function used to return the Xhci
+@@ -261,7 +260,9 @@ DeviceDiscoveryNotify (
+   UINT32                           PgState;
+   EFI_STATUS                       ErrorStatus;
+   VOID                             *ErrorProtocol;
++  BOOLEAN                          IsT194;
+ 
++  IsT194 = (TegraGetChipID () == T194_CHIP_ID);
+   switch (Phase) {
+     case DeviceDiscoveryDriverBindingStart:
+ 
+@@ -286,7 +287,7 @@ DeviceDiscoveryNotify (
+       Device->DmaType = NonDiscoverableDeviceDmaTypeCoherent;
+ 
+       /* Assign Platform Specific Parameters */
+-      Private->XusbSoc = &Tegra234Soc;
++      Private->XusbSoc = IsT194 ? &Tegra194Soc : &Tegra234Soc;
+ 
+       Status = DeviceDiscoveryGetMmioRegion (
+                  ControllerHandle,
+@@ -322,22 +323,24 @@ DeviceDiscoveryNotify (
+ 
+       Private->XusbSoc->CfgAddress = CfgAddress;
+ 
+-      Status = DeviceDiscoveryGetMmioRegion (
+-                 ControllerHandle,
+-                 2,
+-                 &BaseAddress,
+-                 &RegionSize
+-                 );
+-      if (EFI_ERROR (Status)) {
+-        DEBUG ((
+-          DEBUG_ERROR,
+-          "%a: Unable to locate Xhci Base 2 address range\n",
+-          __FUNCTION__
+-          ));
+-        goto ErrorExit;
+-      }
++      if (!IsT194) {
++        Status = DeviceDiscoveryGetMmioRegion (
++                   ControllerHandle,
++                   2,
++                   &BaseAddress,
++                   &RegionSize
++                   );
++        if (EFI_ERROR (Status)) {
++          DEBUG ((
++            DEBUG_ERROR,
++            "%a: Unable to locate Xhci Base 2 address range\n",
++            __FUNCTION__
++            ));
++          goto ErrorExit;
++        }
+ 
+-      Private->XusbSoc->Base2Address = BaseAddress;
++        Private->XusbSoc->Base2Address = BaseAddress;
++      }
+ 
+       Private->Signature                          = XHCICONTROLLER_SIGNATURE;
+       Private->ImageHandle                        = DriverHandle;
+@@ -441,20 +444,22 @@ DeviceDiscoveryNotify (
+ 
+       DeviceDiscoveryThreadMicroSecondDelay (200);
+ 
+-      DEBUG ((DEBUG_INFO, "%a: before XUSB_CFG_7_0 Init\n", __FUNCTION__));
+-      reg_val  = MmioRead32 (CfgAddress + XUSB_CFG_7_0);
+-      reg_val &= ~(Private->XusbSoc->Cfg7AddrMask << Private->XusbSoc->Cfg7AddrShift);
+-      reg_val |= Private->XusbSoc->Base2Address &
+-                 (Private->XusbSoc->Cfg7AddrMask << Private->XusbSoc->Cfg7AddrShift);
+-      MmioWrite32 (CfgAddress + XUSB_CFG_7_0, reg_val);
++      if (!IsT194) {
++        DEBUG ((DEBUG_INFO, "%a: before XUSB_CFG_7_0 Init\n", __FUNCTION__));
++        reg_val  = MmioRead32 (CfgAddress + XUSB_CFG_7_0);
++        reg_val &= ~(Private->XusbSoc->Cfg7AddrMask << Private->XusbSoc->Cfg7AddrShift);
++        reg_val |= Private->XusbSoc->Base2Address &
++                   (Private->XusbSoc->Cfg7AddrMask << Private->XusbSoc->Cfg7AddrShift);
++        MmioWrite32 (CfgAddress + XUSB_CFG_7_0, reg_val);
+ 
+-      DeviceDiscoveryThreadMicroSecondDelay (200);
++        DeviceDiscoveryThreadMicroSecondDelay (200);
+ 
+-      reg_val = MmioRead32 (CfgAddress + XUSB_CFG_AXI_CFG_0);
+-      reg_val = 0x5;
+-      MmioWrite32 (CfgAddress + XUSB_CFG_AXI_CFG_0, reg_val);
++        reg_val = MmioRead32 (CfgAddress + XUSB_CFG_AXI_CFG_0);
++        reg_val = 0x5;
++        MmioWrite32 (CfgAddress + XUSB_CFG_AXI_CFG_0, reg_val);
+ 
+-      DeviceDiscoveryThreadMicroSecondDelay (100);
++        DeviceDiscoveryThreadMicroSecondDelay (100);
++      }
+ 
+       DEBUG ((DEBUG_INFO, "%a: before XUSB_CFG_1_0 Init\n", __FUNCTION__));
+       reg_val = MmioRead32 (CfgAddress + XUSB_CFG_1_0);
+@@ -465,6 +470,27 @@ DeviceDiscoveryNotify (
+ 
+       BaseAddress = Private->XusbSoc->BaseAddress;
+ 
++      if (IsT194) {
++        Status = gBS->LocateProtocol (&gNVIDIAUsbFwProtocolGuid, NULL, (VOID **)&Private->mUsbFwProtocol);
++        if (EFI_ERROR (Status)) {
++          goto ErrorExit;
++        }
++
++        if (Private->mUsbFwProtocol == NULL) {
++          Status = EFI_NOT_READY;
++          goto ErrorExit;
++        }
++
++        Status = FalconLoadT194Firmware (
++                   Private->mUsbFwProtocol->UsbFwBase,
++                   Private->mUsbFwProtocol->UsbFwSize
++                   );
++        if (EFI_ERROR (Status)) {
++          DEBUG ((DEBUG_ERROR, "%a: T194 XUSB firmware failed: %r\n", __FUNCTION__, Status));
++          goto ErrorExit;
++        }
++      }
++
+       /* Check if HW/FW Clears Controller Not Ready Flag */
+       CapLength = MmioRead8 (BaseAddress);
+ 
+diff --git a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.inf b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.inf
+index 6911345d..cbc63998 100644
+--- a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.inf
++++ b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.inf
+@@ -54,7 +54,9 @@
+ 
+ [Guids]
+   gEdkiiNonDiscoverableXhciDeviceGuid
+-  gNVIDIAPlatformResourceDataGuid
++
++[FixedPcd]
++  gNVIDIATokenSpaceGuid.PcdDisableXhciInRcm
+ 
+ [Depex]
+   gNVIDIAUsbPadCtlProtocolGuid
+diff --git a/Silicon/NVIDIA/Include/Library/UsbFalconLib.h b/Silicon/NVIDIA/Include/Library/UsbFalconLib.h
+index d1b860cd..9d2762c8 100644
+--- a/Silicon/NVIDIA/Include/Library/UsbFalconLib.h
++++ b/Silicon/NVIDIA/Include/Library/UsbFalconLib.h
+@@ -104,4 +104,10 @@ FalconWrite32 (
+   IN  UINT32  Value
+   );
+ 
++EFI_STATUS
++FalconLoadT194Firmware (
++  IN CONST VOID  *Firmware,
++  IN UINTN       FirmwareSize
++  );
++
+ #endif /* USB_FALCON_LIB_H_ */
+diff --git a/Silicon/NVIDIA/Library/UsbFalconLib/UsbFalconLib.c b/Silicon/NVIDIA/Library/UsbFalconLib/UsbFalconLib.c
+index e6090ff3..ff4ade5e 100644
+--- a/Silicon/NVIDIA/Library/UsbFalconLib/UsbFalconLib.c
++++ b/Silicon/NVIDIA/Library/UsbFalconLib/UsbFalconLib.c
+@@ -156,3 +156,95 @@ Fpci2Write32 (
+ 
+   return Value;
+ }
++
++// T194 boots Falcon from system memory, not the T234 IFR ROM.
++// Follow the non-IFR path of NVIDIA r36.4.5 FalconFirmwareLoad.
++EFI_STATUS
++FalconLoadT194Firmware (
++  IN CONST VOID  *Firmware,
++  IN UINTN       FirmwareSize
++  )
++{
++  EFI_STATUS                   Status;
++  struct tegra_xhci_fw_cfgtbl  *Cfg;
++  EFI_PHYSICAL_ADDRESS         Address;
++  VOID                         *Mapping;
++  UINTN                        Pages;
++  UINTN                        Size;
++  UINTN                        Offset;
++  UINTN                        Count;
++  UINTN                        Retry;
++
++  if ((Firmware == NULL) || (FirmwareSize <= sizeof (*Cfg))) {
++    return EFI_INVALID_PARAMETER;
++  }
++
++  if (FalconRead32 (XUSB_CSB_MEMPOOL_ILOAD_BASE_LO_0) != 0) {
++    return EFI_SUCCESS;
++  }
++
++  Size = ReadUnaligned32 (&((CONST struct tegra_xhci_fw_cfgtbl *)Firmware)->fwimg_len);
++  if ((Size <= sizeof (*Cfg)) || (Size > FirmwareSize) ||
++      ((Size % IMEM_BLOCK_SIZE) != 0) || ((Size / IMEM_BLOCK_SIZE) > 0xfff))
++  {
++    return EFI_BAD_BUFFER_SIZE;
++  }
++
++  Pages  = EFI_SIZE_TO_PAGES (Size);
++  Status = DmaAllocateAlignedBuffer (EfiRuntimeServicesData, Pages, IMEM_BLOCK_SIZE, (VOID **)&Cfg);
++  if (EFI_ERROR (Status)) {
++    return Status;
++  }
++
++  ZeroMem (Cfg, EFI_PAGES_TO_SIZE (Pages));
++  CopyMem (Cfg, Firmware, Size);
++  Cfg->ss_portmap    = 0xff;
++  Cfg->num_hsic_port = 0;
++  Offset             = ALIGN_VALUE ((UINTN)Cfg->boot_codetag, IMEM_BLOCK_SIZE) / IMEM_BLOCK_SIZE;
++  Count              = ALIGN_VALUE ((UINTN)Cfg->boot_codesize, IMEM_BLOCK_SIZE) / IMEM_BLOCK_SIZE;
++  if ((Count == 0) || (Count > 0xff) || (Offset > 0xfff) ||
++      ((Offset + Count) * IMEM_BLOCK_SIZE > Size - sizeof (*Cfg)))
++  {
++    DmaFreeBuffer (Pages, Cfg);
++    return EFI_COMPROMISED_DATA;
++  }
++
++  Status = DmaMap (MapOperationBusMasterCommonBuffer, Cfg, &Size, &Address, &Mapping);
++  if (EFI_ERROR (Status)) {
++    DmaFreeBuffer (Pages, Cfg);
++    return Status;
++  }
++
++  if (Size != Cfg->fwimg_len) {
++    DmaUnmap (Mapping);
++    DmaFreeBuffer (Pages, Cfg);
++    return EFI_BAD_BUFFER_SIZE;
++  }
++
++  // Keep the common buffer mapped: Falcon can fetch code after startup.
++  MemoryFence ();
++  Address += sizeof (*Cfg);
++  FalconWrite32 (XUSB_CSB_MEMPOOL_ILOAD_ATTR_0, Size);
++  FalconWrite32 (XUSB_CSB_MEMPOOL_ILOAD_BASE_LO_0, (UINT32)Address);
++  FalconWrite32 (XUSB_CSB_MEMPOOL_ILOAD_BASE_HI_0, (UINT32)(Address >> 32));
++  FalconWrite32 (XUSB_CSB_MEMPOOL_APMAP_0, FalconRead32 (XUSB_CSB_MEMPOOL_APMAP_0) | BIT31);
++
++  // Invalidate L2IMEM, then load and lock the bootstrap blocks.
++  FalconWrite32 (XUSB_CSB_MEMPOOL_L2IMEMOP_TRIG_0, 0x40U << 24);
++  FalconWrite32 (XUSB_CSB_MEMPOOL_L2IMEMOP_SIZE_0, (Count << 24) | (Offset << 8));
++  FalconWrite32 (XUSB_CSB_MEMPOOL_L2IMEMOP_TRIG_0, 0x11U << 24);
++  FalconWrite32 (FALCON_IMFILLCTL_0, Count);
++  FalconWrite32 (FALCON_IMFILLRNG1_0, ((Offset + Count) << 16) | Offset);
++  FalconWrite32 (FALCON_DMACTL_0, 0);
++  for (Retry = 0; Retry < 100; Retry++) {
++    if ((FalconRead32 (XUSB_CSB_MEMPOOL_L2IMEMOP_RESULT_0) & L2IMEMOP_RESULT_VLD) != 0) {
++      FalconWrite32 (FALCON_BOOTVEC_0, Cfg->boot_codetag);
++      FalconWrite32 (FALCON_CPUCTL_0, BIT1);
++      return EFI_SUCCESS;
++    }
++
++    gBS->Stall (100);
++  }
++
++  return EFI_TIMEOUT;
++}
+diff --git a/Silicon/NVIDIA/NVIDIA.dec b/Silicon/NVIDIA/NVIDIA.dec
+index 669fd30b..2e958d8a 100644
+--- a/Silicon/NVIDIA/NVIDIA.dec
++++ b/Silicon/NVIDIA/NVIDIA.dec
+@@ -341,6 +341,7 @@
+ 
+ [PcdsFixedAtBuild.common]
+   gNVIDIATokenSpaceGuid.PcdDisablePcieInRcm|FALSE|BOOLEAN|0x00000196
++  gNVIDIATokenSpaceGuid.PcdDisableXhciInRcm|FALSE|BOOLEAN|0x00000197
+   # FALSE for CPUs where Aff0 identifies the core rather than the thread.
+   gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported|TRUE|BOOLEAN|0x00000195
+ #Tegra Combined UART mailboxes

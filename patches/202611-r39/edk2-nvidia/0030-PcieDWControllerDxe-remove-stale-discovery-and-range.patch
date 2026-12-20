@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:15:21 -0500
+Subject: [PATCH] PcieDWControllerDxe: remove stale discovery and range locals
+
+
+diff --git a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+index 0d88eb1d..84c30b06 100644
+--- a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+@@ -1663,7 +1663,6 @@ DeviceDiscoveryNotify (
+   UINT32                                       NumberOfInterruptMaps;
+   UINT32                                       Index;
+   UINT32                                       Index2;
+-  BOOLEAN                                      PcieFound;
+   NVIDIA_DEVICE_TREE_INTERRUPT_MAP_DATA        *InterruptMap;
+   NVIDIA_CONFIGURATION_MANAGER_TOKEN_PROTOCOL  *CMTokenProtocol;
+   CM_OBJECT_TOKEN                              *TokenMap;
+@@ -1672,7 +1671,6 @@ DeviceDiscoveryNotify (
+   UINT32                                       RangeIndex;
+ 
+   Status    = EFI_SUCCESS;
+-  PcieFound = FALSE;
+ 
+   switch (Phase) {
+     case DeviceDiscoveryDriverStart:
+@@ -2200,7 +2198,6 @@ DeviceDiscoveryNotify (
+       for (RangeIndex = 0; RangeIndex < NumberOfRanges; RangeIndex++) {
+         UINT32   Flags         = 0;
+         UINT32   Space         = 0;
+-        BOOLEAN  Prefetchable  = FALSE;
+         UINT64   DeviceAddress = 0;
+         UINT64   HostAddress   = 0;
+         UINT64   Limit         = 0;
+@@ -2215,7 +2212,6 @@ DeviceDiscoveryNotify (
+         Size          = RangesArray[RangeIndex].Size;
+ 
+         Space        = Flags & PCIE_DEVICETREE_SPACE_CODE;
+-        Prefetchable = ((Flags & PCIE_DEVICETREE_PREFETCHABLE) == PCIE_DEVICETREE_PREFETCHABLE);
+         Limit        = DeviceAddress + Size - 1;
+         Translation  = DeviceAddress - HostAddress;
+ 

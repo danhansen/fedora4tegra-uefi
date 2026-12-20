@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 08:20:55 -0500
+Subject: [PATCH] XhciControllerDxe: skip the optional SS voltage callback on
+ T194
+
+
+diff --git a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
+index 08eb1e73..f41fc2b2 100644
+--- a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
+@@ -215,7 +215,9 @@ StopController:
+   }
+ 
+   /* The pads are clamped, so the core voltage can go now */
+-  Private->mUsbPadCtlProtocol->DeInitSsVcore (Private->mUsbPadCtlProtocol);
++  if (Private->mUsbPadCtlProtocol->DeInitSsVcore != NULL) {
++    Private->mUsbPadCtlProtocol->DeInitSsVcore (Private->mUsbPadCtlProtocol);
++  }
+ 
+   DeviceDiscoveryHideResources (Private->ControllerHandle);
+ }

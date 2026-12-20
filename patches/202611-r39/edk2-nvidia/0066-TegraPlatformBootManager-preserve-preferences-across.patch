@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 01:28:03 -0500
+Subject: [PATCH] TegraPlatformBootManager: preserve preferences across
+ automatic option renames
+
+Match by BDS identity including optional data, ignoring only user preference bits. Do not borrow state from ambiguous or OS-managed entries. No additional variable writes.
+
+diff --git a/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c b/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c
+index 4acf5c45..55ab657e 100644
+--- a/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c
++++ b/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c
+@@ -695,9 +695,9 @@ RefreshAutoEnumeratedBootOptions (
+   UINTN                         NvBootOptionsCount;
+   UINTN                         Count;
+   UINTN                         NvIndex;
+-  UINT32                        UserPreferenceMask;
+-  UINT32                        NvramUserPrefs;
+-  UINT32                        EnumeratedNonUserPrefs;
++  EFI_BOOT_MANAGER_LOAD_OPTION  Candidate;
++  EFI_BOOT_MANAGER_LOAD_OPTION  *Match;
++  CONST UINT32                  PreferenceMask = LOAD_OPTION_ACTIVE | LOAD_OPTION_FORCE_RECONNECT | LOAD_OPTION_HIDDEN;
+ 
+   DEBUG ((DEBUG_VERBOSE, "%a: entered\n", __FUNCTION__));
+   DEBUG ((DEBUG_VERBOSE, "%a: BootOptions is %a\n", __FUNCTION__, BootOptions ? "not NULL" : "NULL"));
+@@ -752,54 +752,34 @@ RefreshAutoEnumeratedBootOptions (
+     // For each auto-enumerated option, check if it matches an existing NVRAM option
+     //
+     for (Count = 0; Count < *UpdatedBootOptionsCount; Count++) {
++      Candidate = UpdatedLoadOption[Count];
++      if (!BmIsAutoCreateBootOption (&Candidate)) {
++        continue;
++      }
++
++      // Match using BDS policy, including PcdFindLoadOptionIgnoreDescription.
++      // Only a unique auto-created option can supply user preference bits.
++      Match = NULL;
+       for (NvIndex = 0; NvIndex < NvBootOptionsCount; NvIndex++) {
+-        //
+-        // Match based on OptionType, Description, and FilePath (ignore Attributes)
+-        //
+-        if ((UpdatedLoadOption[Count].OptionType == NvBootOptions[NvIndex].OptionType) &&
+-            (StrCmp (UpdatedLoadOption[Count].Description, NvBootOptions[NvIndex].Description) == 0) &&
+-            (CompareMem (
+-               UpdatedLoadOption[Count].FilePath,
+-               NvBootOptions[NvIndex].FilePath,
+-               GetDevicePathSize (UpdatedLoadOption[Count].FilePath)
+-               ) == 0))
++        Candidate.Attributes = (Candidate.Attributes & ~PreferenceMask) |
++                               (NvBootOptions[NvIndex].Attributes & PreferenceMask);
++        if ((GetDevicePathSize (Candidate.FilePath) != GetDevicePathSize (NvBootOptions[NvIndex].FilePath)) ||
++            (EfiBootManagerFindLoadOption (&Candidate, &NvBootOptions[NvIndex], 1) == -1))
+         {
+-          //
+-          // Found a match - preserve user preference bits from NVRAM:
+-          // LOAD_OPTION_ACTIVE, LOAD_OPTION_FORCE_RECONNECT, LOAD_OPTION_HIDDEN
+-          // These are user settings that shouldn't be reset by hardware enumeration.
+-          //
+-          UserPreferenceMask = LOAD_OPTION_ACTIVE | LOAD_OPTION_FORCE_RECONNECT | LOAD_OPTION_HIDDEN;
+-
+-          //
+-          // Extract user preferences from NVRAM option
+-          //
+-          NvramUserPrefs = NvBootOptions[NvIndex].Attributes & UserPreferenceMask;
+-
+-          //
+-          // Keep non-preference bits from enumerated option (e.g., CATEGORY)
+-          //
+-          EnumeratedNonUserPrefs = UpdatedLoadOption[Count].Attributes & ~UserPreferenceMask;
+-
+-          //
+-          // Combine: NVRAM user prefs + enumerated non-user bits
+-          //
+-          UpdatedLoadOption[Count].Attributes = NvramUserPrefs | EnumeratedNonUserPrefs;
+-
+-          if (NvramUserPrefs != (UpdatedLoadOption[Count].Attributes & UserPreferenceMask)) {
+-            DEBUG ((
+-              DEBUG_INFO,
+-              "%a: Preserving user preferences for boot option: %s (Active=%d, ForceReconnect=%d, Hidden=%d)\n",
+-              __FUNCTION__,
+-              UpdatedLoadOption[Count].Description,
+-              (NvramUserPrefs & LOAD_OPTION_ACTIVE) ? 1 : 0,
+-              (NvramUserPrefs & LOAD_OPTION_FORCE_RECONNECT) ? 1 : 0,
+-              (NvramUserPrefs & LOAD_OPTION_HIDDEN) ? 1 : 0
+-              ));
+-          }
++          continue;
++        }
+ 
++        if (Match != NULL) {
++          Match = NULL;
+           break;
+         }
++
++        Match = &NvBootOptions[NvIndex];
++      }
++
++      if (Match != NULL) {
++        UpdatedLoadOption[Count].Attributes = (Candidate.Attributes & ~PreferenceMask) |
++                                              (Match->Attributes & PreferenceMask);
+       }
+     }
+ 

@@ -1,0 +1,200 @@
+From e7a7a90a819d64c0648f9dc49486ec276d5dabfb Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 20:15:55 -0500
+Subject: [PATCH] TegraPlatformBootManager: preserve boot order across
+ automatic option renames
+
+Reconcile unique BDS-tagged options before removable insertion and generic BDS cleanup. Require an identical path, type, attributes and payload. Update only the original Boot#### variable; retain the old description for this refresh if the write fails so BDS does not delete and append it.
+
+diff --git a/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c b/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c
+index 831c6ca1228b62c4ab71a123394da0731fb5ed88..dc3138f9cb0238cbf0e1a6f0ad81a908c7d1cab5 100644
+--- a/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c
++++ b/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c
+@@ -805,13 +805,108 @@ TegraBootManagerMatchLoadOptionConfigurationChange (
+   return -1;
+ }
+ 
++/**
++  Match only BDS-owned options. Ignore the display name, not the path,
++  attributes or optional data. Never guess between duplicate identities.
++**/
++STATIC
++INTN
++FindUniqueAutoBootOption (
++  IN CONST EFI_BOOT_MANAGER_LOAD_OPTION  *Option,
++  IN CONST EFI_BOOT_MANAGER_LOAD_OPTION  *Array,
++  IN UINTN                               Count
++  )
++{
++  EFI_BOOT_MANAGER_LOAD_OPTION  Key;
++  UINTN                         PathSize;
++  UINTN                         Index;
++  INTN                          Match;
++
++  if ((Option->OptionType != LoadOptionTypeBoot) ||
++      (Option->OptionalDataSize != sizeof (EFI_GUID)) ||
++      (Option->OptionalData == NULL) ||
++      !CompareGuid ((EFI_GUID *)Option->OptionalData, &mBmAutoCreateBootOptionGuid) ||
++      (DevicePathType (Option->FilePath) == BBS_DEVICE_PATH))
++  {
++    return -1;
++  }
++
++  Key      = *Option;
++  PathSize = GetDevicePathSize (Key.FilePath);
++  Match    = -1;
++  for (Index = 0; Index < Count; Index++) {
++    if (GetDevicePathSize (Array[Index].FilePath) != PathSize) {
++      continue;
++    }
++
++    Key.Description = Array[Index].Description;
++    if (EfiBootManagerFindLoadOption (&Key, &Array[Index], 1) == 0) {
++      if (Match != -1) {
++        return -1;
++      }
++
++      Match = (INTN)Index;
++    }
++  }
++
++  return Match;
++}
++
++/**
++  Reconcile a one-to-one rename before removable-device insertion and
++  BDS's delete/append pass. Neither BootOrder nor BootNext needs editing.
++**/
++STATIC
++BOOLEAN
++ReconcileAutoBootDescription (
++  IN OUT EFI_BOOT_MANAGER_LOAD_OPTION  *Options,
++  IN UINTN                             Count,
++  IN UINTN                             Index,
++  IN OUT EFI_BOOT_MANAGER_LOAD_OPTION  *Existing,
++  IN UINTN                             ExistingCount
++  )
++{
++  EFI_BOOT_MANAGER_LOAD_OPTION  Updated;
++  EFI_STATUS                    Status;
++  INTN                          Match;
++
++  Match = FindUniqueAutoBootOption (&Options[Index], Existing, ExistingCount);
++  if (Match == -1) {
++    return FALSE;
++  }
++
++  if (StrCmp (Existing[Match].Description, Options[Index].Description) == 0) {
++    return TRUE;
++  }
++
++  if (FindUniqueAutoBootOption (&Options[Index], Options, Count) != (INTN)Index) {
++    return FALSE;
++  }
++
++  Updated             = Existing[Match];
++  Updated.Description = Options[Index].Description;
++  Status              = EfiBootManagerLoadOptionToVariable (&Updated);
++  if (EFI_ERROR (Status)) {
++    //
++    // BDS reloads NV after this callback. Return the old name so it
++    // still sees an exact match. Both arrays own their strings; swap
++    // rather than allocate on an already failing path.
++    //
++    DEBUG ((DEBUG_WARN, "%a: keeping Boot%04x description: %r\n", __FUNCTION__, Updated.OptionNumber, Status));
++    Options[Index].Description  = Existing[Match].Description;
++    Existing[Match].Description = Updated.Description;
++  }
++
++  return TRUE;
++}
++
+ /*
+   This function refreshes NV boot options specific to the platform.
+   1. This function finds NV options that have changed in terms of configuration data and
+   updates the same NV option without modifying the boot order.
+   2. This function finds NV options that are not valid any more and deletes them.
+ 
+-  @param[in] BootOptions        An array of updated auto enumerated platform boot options.
++  @param[in,out] BootOptions    Auto enumerated options, including retained names on write failure.
+ 
+   @param[in] BootOptionsCount   The number of elements in BootOptions.
+ 
+@@ -825,8 +920,8 @@ TegraBootManagerMatchLoadOptionConfigurationChange (
+ STATIC
+ EFI_STATUS
+ RefreshNvBootOptions (
+-  IN EFI_BOOT_MANAGER_LOAD_OPTION  *BootOptions,
+-  IN UINTN                         BootOptionsCount
++  IN OUT EFI_BOOT_MANAGER_LOAD_OPTION  *BootOptions,
++  IN UINTN                             BootOptionsCount
+   )
+ {
+   EFI_STATUS                    Status;
+@@ -841,45 +936,36 @@ RefreshNvBootOptions (
+     return EFI_INVALID_PARAMETER;
+   }
+ 
+-  if (PcdGet8 (PcdNewDeviceHierarchy)) {
+-    NvBootOptions = NULL;
+-    NvBootOptions = EfiBootManagerGetLoadOptions (
+-                      &NvBootOptionsCount,
+-                      LoadOptionTypeBoot
+-                      );
++  NvBootOptions = EfiBootManagerGetLoadOptions (&NvBootOptionsCount, LoadOptionTypeBoot);
++  if (NvBootOptions == NULL) {
++    return EFI_SUCCESS;
++  }
+ 
+-    if ((NvBootOptionsCount == 0) ||
+-        (NvBootOptions == NULL))
+-    {
+-      return EFI_SUCCESS;
++  for (Index = 0; Index < BootOptionsCount; Index++) {
++    if (ReconcileAutoBootDescription (BootOptions, BootOptionsCount, Index, NvBootOptions, NvBootOptionsCount)) {
++      continue;
+     }
+ 
+-    for (Index = 0; Index < BootOptionsCount; Index++) {
+-      if (EfiBootManagerFindLoadOption (&BootOptions[Index], NvBootOptions, NvBootOptionsCount) == -1) {
+-        if (IsRemovableLoadOption (&BootOptions[Index])) {
+-          Status = EfiBootManagerAddLoadOptionVariable (&BootOptions[Index], 0);
+-          if (EFI_ERROR (Status)) {
+-            goto Error;
+-          }
+-        }
++    if (PcdGet8 (PcdNewDeviceHierarchy) &&
++        IsRemovableLoadOption (&BootOptions[Index]) &&
++        (EfiBootManagerFindLoadOption (&BootOptions[Index], NvBootOptions, NvBootOptionsCount) == -1))
++    {
++      Status = EfiBootManagerAddLoadOptionVariable (&BootOptions[Index], 0);
++      if (EFI_ERROR (Status)) {
++        goto Error;
+       }
+     }
+-
+-    EfiBootManagerFreeLoadOptions (NvBootOptions, NvBootOptionsCount);
+   }
+ 
+-  NvBootOptions = NULL;
+-  NvBootOptions = EfiBootManagerGetLoadOptions (
+-                    &NvBootOptionsCount,
+-                    LoadOptionTypeBoot
+-                    );
+-
+-  if ((NvBootOptionsCount == 0) ||
+-      (NvBootOptions == NULL))
+-  {
+-    return EFI_SUCCESS;
++  if (PcdGet8 (PcdNewDeviceHierarchy)) {
++    EfiBootManagerFreeLoadOptions (NvBootOptions, NvBootOptionsCount);
++    NvBootOptions = EfiBootManagerGetLoadOptions (&NvBootOptionsCount, LoadOptionTypeBoot);
++    if (NvBootOptions == NULL) {
++      return EFI_SUCCESS;
++    }
+   }
+ 
++  Status = EFI_SUCCESS;
+   for (Index = 0; Index < NvBootOptionsCount; Index++) {
+     if (((DevicePathType (NvBootOptions[Index].FilePath) != BBS_DEVICE_PATH) ||
+          (DevicePathSubType (NvBootOptions[Index].FilePath) != BBS_BBS_DP)) &&

@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:23:33 -0500
+Subject: [PATCH] NvSecureBootProvisionDxe: remove unused variable size reset
+
+
+diff --git a/Silicon/NVIDIA/Drivers/NvSecureBootProvisionDxe/NvSecureBootProvisionDxe.c b/Silicon/NVIDIA/Drivers/NvSecureBootProvisionDxe/NvSecureBootProvisionDxe.c
+index c853c237..d7a0f042 100644
+--- a/Silicon/NVIDIA/Drivers/NvSecureBootProvisionDxe/NvSecureBootProvisionDxe.c
++++ b/Silicon/NVIDIA/Drivers/NvSecureBootProvisionDxe/NvSecureBootProvisionDxe.c
+@@ -452,7 +452,6 @@ AppendKeys (
+   UINT8       *PayloadPtr;
+   UINTN       PayloadSize;
+   UINT32      Attributes;
+-  UINTN       VarSize;
+ 
+   PayloadPtr  = NULL;
+   PayloadSize = 0;
+@@ -508,7 +507,6 @@ AppendKeys (
+         __FUNCTION__,
+         SecDbToUpdate
+         ));
+-      VarSize = 0;
+ 
+       /*
+        * If we're here then we haven't processed the signed payload and we

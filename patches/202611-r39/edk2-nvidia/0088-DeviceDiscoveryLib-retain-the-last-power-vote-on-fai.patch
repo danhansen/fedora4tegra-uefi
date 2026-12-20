@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:15:15 -0500
+Subject: [PATCH] DeviceDiscoveryLib: retain the last power vote on failed gate
+ shutdown
+
+
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
+index 546ecd51..e802fca3 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
+@@ -1443,14 +1443,17 @@ AssertPgNodes (
+           This->BpmpPhandle,
+           PgId
+           );
+-        PlatformResourceInfo->BpmpPgVotesTracker.BpmpPgVotes[Count].Votes--;
+-        if (PlatformResourceInfo->BpmpPgVotesTracker.BpmpPgVotes[Count].Votes == 0) {
++        if (PlatformResourceInfo->BpmpPgVotesTracker.BpmpPgVotes[Count].Votes == 1) {
+           Request.Command  = CmdPgSetState;
+           Request.PgId     = PgId;
+           Request.Argument = CmdPgStateOff;
+-          return BpmpProcessPgCommand (BpmpIpcProtocol, This->BpmpPhandle, &Request, NULL, 0);
++          Status = BpmpProcessPgCommand (BpmpIpcProtocol, This->BpmpPhandle, &Request, NULL, 0);
++          if (EFI_ERROR (Status)) {
++            return Status;
++          }
+         }
+ 
++        PlatformResourceInfo->BpmpPgVotesTracker.BpmpPgVotes[Count].Votes--;
+         break;
+       }
+     }

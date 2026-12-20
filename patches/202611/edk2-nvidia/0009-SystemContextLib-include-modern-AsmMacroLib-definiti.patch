@@ -1,0 +1,29 @@
+From e07922cdcb213e6352e15cacfecb627e9b867f81 Mon Sep 17 00:00:00 2001
+From: Jake Garver <jake@nvidia.com>
+Date: Sun, 13 Dec 2026 21:25:33 -0500
+Subject: [PATCH] SystemContextLib: include modern AsmMacroLib definitions
+
+Partial backport of NVIDIA a8148da9421dc06acb92dad0f3b8e30784d38a40.
+
+diff --git a/Silicon/NVIDIA/Library/SystemContextLib/AArch64/SystemContextLib.S b/Silicon/NVIDIA/Library/SystemContextLib/AArch64/SystemContextLib.S
+index 1db4d52138a1a0b8df337206e9df7267dc325cb1..f489ac7f13c4f7e263cf856b8c34fc8c47391e0b 100644
+--- a/Silicon/NVIDIA/Library/SystemContextLib/AArch64/SystemContextLib.S
++++ b/Silicon/NVIDIA/Library/SystemContextLib/AArch64/SystemContextLib.S
+@@ -1,7 +1,7 @@
+ //
+ // Copyright (c) 2011 - 2021, Arm Limited. All rights reserved.<BR>
+ // Copyright (c) 2016 HP Development Company, L.P.
+-// SPDX-FileCopyrightText: Copyright (c) 2023-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++// SPDX-FileCopyrightText: Copyright (c) 2023-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ //
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ //
+@@ -14,7 +14,7 @@
+ //------------------------------------------------------------------------------
+ 
+ 
+-#include <AsmMacroIoLibV8.h>
++#include <AsmMacroLib.h>
+ 
+ #define GP_CONTEXT_SIZE    (32 *  8)
+ #define FP_CONTEXT_SIZE    (32 * 16)

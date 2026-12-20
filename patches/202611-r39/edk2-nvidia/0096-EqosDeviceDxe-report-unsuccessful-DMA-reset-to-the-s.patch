@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:21:19 -0500
+Subject: [PATCH] EqosDeviceDxe: report unsuccessful DMA reset to the stop
+ caller
+
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index 323b5c4f..b18545ba 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -90,7 +90,7 @@ StopEqosDma (
+ }
+ 
+ STATIC
+-VOID
++EFI_STATUS
+ ReleaseEqosDriver (
+   IN SIMPLE_NETWORK_DRIVER  *Snp
+   )
+@@ -112,12 +112,13 @@ ReleaseEqosDriver (
+     Status = gBS->HandleProtocol (Snp->ControllerHandle, &gNVIDIAResetNodeProtocolGuid, (VOID **)&Reset);
+     if (EFI_ERROR (Status) || (Reset->Resets == 0) || EFI_ERROR (Reset->ModuleResetAll (Reset))) {
+       DEBUG ((DEBUG_ERROR, "%a: retaining DMA resources, reset not confirmed\n", __FUNCTION__));
+-      return;
++      return EFI_DEVICE_ERROR;
+     }
+   }
+ 
+   EmacReleaseResources (&Snp->MacDriver);
+   FreePages (Snp, EFI_SIZE_TO_PAGES (sizeof (SIMPLE_NETWORK_DRIVER)));
++  return EFI_SUCCESS;
+ }
+ 
+ /**
+@@ -697,9 +698,7 @@ StartFailed:
+         return Status;
+       }
+ 
+-      ReleaseEqosDriver (Snp);
+-
+-      return Status;
++      return ReleaseEqosDriver (Snp);
+ 
+     default:
+       return EFI_SUCCESS;

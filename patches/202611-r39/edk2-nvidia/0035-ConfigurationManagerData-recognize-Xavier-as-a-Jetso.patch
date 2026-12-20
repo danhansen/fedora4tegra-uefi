@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:16:44 -0500
+Subject: [PATCH] ConfigurationManagerData: recognize Xavier as a Jetson
+ platform
+
+Restore the relevant part of NVIDIA 8b80341e in reverse on R39.2.2.
+
+diff --git a/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataDxe.c b/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataDxe.c
+index da002f96..c12636ae 100644
+--- a/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataDxe.c
++++ b/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataDxe.c
+@@ -44,6 +44,7 @@ InitializePlatformRepository (
+ 
+   ChipID = TegraGetChipID ();
+   switch (ChipID) {
++    case T194_CHIP_ID:
+     case T234_CHIP_ID:
+     case TH500_CHIP_ID:
+     case T264_CHIP_ID:
+@@ -86,6 +87,7 @@ InitializePlatformRepository (
+ 
+   // Server platform require all OemTableIds to reflect the board config, so update them here
+   switch (ChipID) {
++    case T194_CHIP_ID:
+     case T234_CHIP_ID:
+     case T264_CHIP_ID:
+       // Don't modify the OemTableIds
+diff --git a/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataRepoLib.c b/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataRepoLib.c
+index 256f0a7c..e6d9f810 100644
+--- a/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataRepoLib.c
++++ b/Silicon/NVIDIA/Drivers/ConfigurationManagerData/ConfigurationManagerDataRepoLib.c
+@@ -100,6 +100,7 @@ InitializePlatformRepository (
+   ChipID = TegraGetChipID ();
+ 
+   switch (ChipID) {
++    case T194_CHIP_ID:
+     case T234_CHIP_ID:
+     case T264_CHIP_ID:
+     case TH500_CHIP_ID:

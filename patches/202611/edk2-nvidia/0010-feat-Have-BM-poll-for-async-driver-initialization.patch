@@ -1,0 +1,190 @@
+From 55b0767191b8264e001e64d11c3bc95bcd157691 Mon Sep 17 00:00:00 2001
+From: Jeff Brasen <jbrasen@nvidia.com>
+Date: Mon, 22 May 2023 13:24:28 +0000
+Subject: [PATCH] feat: Have BM poll for async driver initialization
+
+Prior to EndOfDxe have boot manager wait for all async drivers to be
+complete.
+
+Signed-off-by: Jeff Brasen <jbrasen@nvidia.com>
+Reviewed-by: Ashish Singhal <ashishsingha@nvidia.com>
+(cherry picked from commit 37d457e584b7a0f26f3016d0952da475179f07ee)
+
+diff --git a/Silicon/NVIDIA/Include/Protocol/AsyncDriverStatus.h b/Silicon/NVIDIA/Include/Protocol/AsyncDriverStatus.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..7c9223fecc3ed7fa32f5246e731b9279effd76a9
+--- /dev/null
++++ b/Silicon/NVIDIA/Include/Protocol/AsyncDriverStatus.h
+@@ -0,0 +1,50 @@
++/** @file
++  NVIDIA Async driver status
++
++  SPDX-FileCopyrightText: Copyright (c) 2023 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++
++  SPDX-License-Identifier: BSD-2-Clause-Patent
++
++**/
++
++#ifndef ASYNC_DRIVER_STATUS_H__
++#define ASYNC_DRIVER_STATUS_H__
++
++#include <PiDxe.h>
++#include <Uefi/UefiSpec.h>
++
++#define NVIDIA_ASYNC_DRIVER_STATUS_GUID \
++  { \
++    0xdf28c8db, 0x28f0, 0x4325, { 0x88, 0x6a, 0x93, 0x6e, 0x92, 0x17, 0xc5, 0xc1 } \
++  }
++
++//
++// Define for forward reference.
++//
++typedef struct _NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL;
++
++/**
++  Gets info on if an async driver is still running.
++
++  @param[in]     This                The instance of the NVIDIA_SE_RNG_PROTOCOL.
++  @param[out]    StillPending        This driver is still running setup
++
++  @retval EFI_SUCCESS                Status was returned.
++  @retval EFI_INVALID_PARAMETER      StillPending is NULL.
++  @retval others                     Error processing status
++**/
++typedef
++EFI_STATUS
++(EFIAPI *ASYNC_DRIVER_GETSTATUS)(
++  IN  NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL   *This,
++  IN  BOOLEAN                               *StillPending
++  );
++
++/// NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL protocol structure.
++struct _NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL {
++  ASYNC_DRIVER_GETSTATUS    GetStatus;
++};
++
++extern EFI_GUID  gNVIDIAAsyncDriverStatusProtocol;
++
++#endif
+diff --git a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
+index 882717f91a0c0ef4d67d9a4d1d9ddbd371579a83..8993b29a9f33bf8b75623842a322683a994c1f0c 100644
+--- a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
++++ b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
+@@ -23,12 +23,14 @@
+ #include <Library/UefiRuntimeServicesTableLib.h>
+ #include <Library/PlatformBootOrderLib.h>
+ #include <Library/BaseCryptLib.h>
++#include <Library/PerformanceLib.h>
+ #include <Library/PlatformResourceLib.h>
+ #include <Library/PrintLib.h>
+ #include <Library/DxeCapsuleLibFmp/CapsuleOnDisk.h>
+ #include <Library/DtPlatformDtbLoaderLib.h>
+ #include <Library/NVIDIADebugLib.h>
+ #include <Library/TimerLib.h>
++#include <Protocol/AsyncDriverStatus.h>
+ #include <Protocol/BootChainProtocol.h>
+ #include <Protocol/DevicePath.h>
+ #include <Protocol/EsrtManagement.h>
+@@ -1359,6 +1361,61 @@ PlatformRegisterConsoles (
+ // BDS Platform Functions
+ //
+ 
++/**
++  Wait for all async drivers to complete
++**/
++VOID
++EFIAPI
++WaitForAsyncDrivers (
++  VOID
++  )
++{
++  EFI_STATUS                           Status;
++  UINTN                                Handles;
++  EFI_HANDLE                           *HandleBuffer;
++  UINTN                                HandleIndex;
++  NVIDIA_ASYNC_DRIVER_STATUS_PROTOCOL  *AsyncProtocol;
++  BOOLEAN                              StillPending;
++  BOOLEAN                              PrintedForDriver;
++
++  Status = gBS->LocateHandleBuffer (ByProtocol, &gNVIDIAAsyncDriverStatusProtocol, NULL, &Handles, &HandleBuffer);
++  if (EFI_ERROR (Status)) {
++    return;
++  }
++
++  PERF_START (&gEfiCallerIdGuid, "AsyncDriverWait", NULL, 0);
++  for (HandleIndex = 0; HandleIndex < Handles; HandleIndex++) {
++    Status = gBS->HandleProtocol (
++                    HandleBuffer[HandleIndex],
++                    &gNVIDIAAsyncDriverStatusProtocol,
++                    (VOID **)&AsyncProtocol
++                    );
++    ASSERT_EFI_ERROR (Status);
++    if (EFI_ERROR (Status)) {
++      continue;
++    }
++
++    PrintedForDriver = FALSE;
++    do {
++      AsyncProtocol->GetStatus (AsyncProtocol, &StillPending);
++      if (StillPending) {
++        if (!PrintedForDriver) {
++          DEBUG ((DEBUG_ERROR, "Waiting for driver %u of %u to complete\r\n.", HandleIndex+1, Handles));
++          PrintedForDriver = TRUE;
++        }
++
++        CpuPause ();
++      }
++    } while (StillPending);
++  }
++
++  if (Handles != 0) {
++    gDS->Dispatch ();
++  }
++
++  PERF_END (&gEfiCallerIdGuid, "AsyncDriverWait", NULL, 0);
++}
++
+ /**
+   Do the platform init, can be customized by OEM/IBV
+   Possible things that can be done in PlatformBootManagerBeforeConsole:
+@@ -1376,6 +1433,11 @@ PlatformBootManagerBeforeConsole (
+   VOID
+   )
+ {
++  //
++  // Wait for all async drivers to complete
++  //
++  WaitForAsyncDrivers ();
++
+   //
+   // Signal EndOfDxe PI Event
+   //
+diff --git a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
+index 08592f61785b08a763aa524c44cb1b7b522a7201..5b9a92b997e61f6f1ab07fdc299a5b405993bced 100644
+--- a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
++++ b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
+@@ -49,6 +49,7 @@
+   HobLib
+   MemoryAllocationLib
+   PcdLib
++  PerformanceLib
+   PrintLib
+   UefiBootManagerLib
+   UefiBootServicesTableLib
+@@ -115,3 +116,4 @@
+   gEfiFirmwareVolume2ProtocolGuid
+   gEfiLoadFileProtocolGuid
+   gNVIDIAMemoryTestConfig
++  gNVIDIAAsyncDriverStatusProtocol
+diff --git a/Silicon/NVIDIA/NVIDIA.dec b/Silicon/NVIDIA/NVIDIA.dec
+index c6d60c32c25dc400d215fa4283a1bf3cae3067b9..cc54efb09c9076f16fd73c26bf775ae5fc7aaae9 100644
+--- a/Silicon/NVIDIA/NVIDIA.dec
++++ b/Silicon/NVIDIA/NVIDIA.dec
+@@ -216,6 +216,7 @@
+   gEfiThreadingProtocolGuid                       = {0x99fc2222, 0x5c4d, 0x472b, { 0x84, 0xf9, 0x9f, 0xda, 0xf8, 0xe9, 0x9c, 0x03 }}
+   gNVIDIAMemoryTestConfig                         = {0x78bb2dfe, 0xe17b, 0x4ca1, { 0x9b, 0x82, 0xa3, 0x1e, 0x33, 0xf1, 0x1f, 0xac }}
+   gNVIDIAVarIntGuid                               = { 0x49dae0b5, 0x7994, 0x4a9f, { 0xa1, 0x29, 0x3d, 0x19, 0x89, 0x8e, 0xe9, 0x13  } }
++  gNVIDIAAsyncDriverStatusProtocol                = { 0xdf28c8db, 0x28f0, 0x4325, { 0x88, 0x6a, 0x93, 0x6e, 0x92, 0x17, 0xc5, 0xc1 } }
+ 
+ 
+ [PcdsFixedAtBuild.common]

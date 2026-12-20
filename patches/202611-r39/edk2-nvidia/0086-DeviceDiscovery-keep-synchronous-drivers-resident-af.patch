@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:14:56 -0500
+Subject: [PATCH] DeviceDiscovery: keep synchronous drivers resident after node
+ publication
+
+
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+index 3271fbba..99920323 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+@@ -829,6 +829,7 @@ DeviceDiscoveryEnumerateDevices (
+   UINT32                   DeviceCount;
+   UINT32                   Index;
+   EFI_TPL                  OldTpl;
++  BOOLEAN                  Published = FALSE;
+ 
+   DeviceCount = 0;
+   DtNodeInfo  = NULL;
+@@ -892,6 +893,10 @@ DeviceDiscoveryEnumerateDevices (
+         break;
+       }
+ 
++      if (Published) {
++        break;
++      }
++
+       FreePool (DtNodeInfo);
+       return EFI_OUT_OF_RESOURCES;
+     }
+@@ -912,7 +917,9 @@ DeviceDiscoveryEnumerateDevices (
+       continue;
+     }
+ 
+-    Status = DeviceDiscoveryStart (DeviceHandle);
++    // Node protocols already reference this image, even if binding fails.
++    Published = TRUE;
++    Status    = DeviceDiscoveryStart (DeviceHandle);
+     if (EFI_ERROR (Status) && gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
+       RecordDiscoveryError (Status);
+       DEBUG ((DEBUG_ERROR, "%a: controller %p failed: %r\n", __FUNCTION__, DeviceHandle, Status));
+@@ -948,6 +955,11 @@ DeviceDiscoveryEnumerateDevices (
+     return EFI_SUCCESS;
+   }
+ 
++  if (Published && EFI_ERROR (Status)) {
++    DEBUG ((DEBUG_ERROR, "%a: completion failed after publication: %r\n", __FUNCTION__, Status));
++    return EFI_SUCCESS;
++  }
++
+   return Status;
+ }
+ 

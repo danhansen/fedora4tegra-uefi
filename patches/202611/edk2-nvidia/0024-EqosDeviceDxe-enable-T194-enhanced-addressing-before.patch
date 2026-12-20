@@ -1,0 +1,46 @@
+From ca643138a4879d0539f30964fc93c4a644e80f87 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 21:41:41 -0500
+Subject: [PATCH] EqosDeviceDxe: enable T194 enhanced addressing before DMA
+ startup
+
+On AGX Xavier the first RX buffer was 0x875152000 and the MC logged an EQOS write at 0x75152000. Configure the MAC core (including DMA_SBUS.EAME) before enabling DMA on T194. Do not start DMA if that prerequisite fails.
+
+(cherry picked from commit d9c04993896585073f00b4c3a27e0214700db6a8)
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index 3eb461abec0101d58f34f5315f685b27d9127a3c..4d3aa9d139a78646d505711f6b86b23b30fe54b3 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -556,6 +556,16 @@ DeviceDiscoveryNotify (
+ 
+       osi_poll_for_mac_reset_complete (Snp->MacDriver.osi_core);
+ 
++      // T194 can allocate RX buffers above 4 GiB. Enable enhanced addressing
++      // before DMA starts fetching descriptors. Keep other SoCs' order intact.
++      if (TegraGetChipID () == T194_CHIP_ID) {
++        OsiReturn = osi_hw_core_init (Snp->MacDriver.osi_core, hw_feat.tx_fifo_size, hw_feat.rx_fifo_size);
++        if (OsiReturn < 0) {
++          DEBUG ((DEBUG_ERROR, "Failed to initialize MAC Core: %d\n", OsiReturn));
++          return EFI_DEVICE_ERROR;
++        }
++      }
++
+       // Init EMAC DMA
+       // Ignore error message on these failure to allow OS to initialize controller
+       OsiReturn = osi_hw_dma_init (Snp->MacDriver.osi_dma);
+@@ -563,9 +573,11 @@ DeviceDiscoveryNotify (
+         DEBUG ((DEBUG_ERROR, "Failed to initialize MAC DMA\n"));
+       } else {
+         Snp->DmaInitialized = TRUE;
+-        OsiReturn           = osi_hw_core_init (Snp->MacDriver.osi_core, hw_feat.tx_fifo_size, hw_feat.rx_fifo_size);
+-        if (OsiReturn < 0) {
+-          DEBUG ((DEBUG_ERROR, "Failed to initialize MAC Core: %d\n", OsiReturn));
++        if (TegraGetChipID () != T194_CHIP_ID) {
++          OsiReturn = osi_hw_core_init (Snp->MacDriver.osi_core, hw_feat.tx_fifo_size, hw_feat.rx_fifo_size);
++          if (OsiReturn < 0) {
++            DEBUG ((DEBUG_ERROR, "Failed to initialize MAC Core: %d\n", OsiReturn));
++          }
+         }
+       }
+ 

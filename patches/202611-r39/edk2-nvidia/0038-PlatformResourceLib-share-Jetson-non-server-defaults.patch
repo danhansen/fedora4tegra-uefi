@@ -1,0 +1,233 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:17:54 -0500
+Subject: [PATCH] PlatformResourceLib: share Jetson non-server defaults between
+ T194 and T234
+
+
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/JetsonResourceDefaults.c b/Silicon/NVIDIA/Library/PlatformResourceLib/JetsonResourceDefaults.c
+new file mode 100644
+index 00000000..819f5d1e
+--- /dev/null
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/JetsonResourceDefaults.c
+@@ -0,0 +1,100 @@
++/** @file
++*
++*  SPDX-FileCopyrightText: Copyright (c) 2020-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++*
++*  SPDX-License-Identifier: BSD-2-Clause-Patent
++*
++**/
++
++#include <Uefi.h>
++#include <Library/NVIDIADebugLib.h>
++#include <Library/PlatformResourceLib.h>
++
++EFI_STATUS
++EFIAPI
++GetPartitionInfo (
++  IN  UINT32  PartitionIndex,
++  OUT UINT16  *DeviceInstance,
++  OUT UINT64  *PartitionStartByte,
++  OUT UINT64  *PartitionSizeBytes
++  )
++{
++  return EFI_UNSUPPORTED;
++}
++
++EFI_STATUS
++EFIAPI
++GetPartitionInfoStMm (
++  IN  UINTN   CpuBlAddress,
++  IN  UINT32  PartitionIndex,
++  OUT UINT16  *DeviceInstance,
++  OUT UINT64  *PartitionStartByte,
++  OUT UINT64  *PartitionSizeBytes
++  )
++{
++  return EFI_UNSUPPORTED;
++}
++
++EFI_STATUS
++EFIAPI
++InValidateActiveBootChain (
++  VOID
++  )
++{
++  return EFI_UNSUPPORTED;
++}
++
++UINT32
++EFIAPI
++PcieIdToInterface (
++  IN UINT32  PcieId
++  )
++{
++  NV_ASSERT_RETURN (FALSE, return 0, "%a: not implemented!!!\n", __FUNCTION__);
++  return 0;
++}
++
++UINT32
++EFIAPI
++PcieIdToSocket (
++  IN UINT32  PcieId
++  )
++{
++  NV_ASSERT_RETURN (FALSE, return 0, "%a: not implemented!!!\n", __FUNCTION__);
++  return 0;
++}
++
++BOOLEAN
++EFIAPI
++IsTpmToBeEnabled (
++  VOID
++  )
++{
++  return FALSE;
++}
++
++BOOLEAN
++EFIAPI
++BootChainIsFailed (
++  IN UINT32  BootChain
++  )
++{
++  return FALSE;
++}
++
++EFI_STATUS
++EFIAPI
++SetInactiveBootChainStatus (
++  IN BOOLEAN  SetGoodStatus
++  )
++{
++  return EFI_SUCCESS;
++}
++
++VOID
++EFIAPI
++ClearUpdateBrBctFlag (
++  VOID
++  )
++{
++}
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf b/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf
+index ccb2f274..1a398bc0 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf
+@@ -34,6 +34,7 @@
+   PlatformResourceLib.c
+   T194ResourceConfig.c
+   CommonResourceConfig.c
++  JetsonResourceDefaults.c
+ 
+ [Guids]
+   gArmMpCoreInfoGuid
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T234ResourceConfig.c b/Silicon/NVIDIA/Library/PlatformResourceLib/T234ResourceConfig.c
+index e0e394d2..c08747d3 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T234ResourceConfig.c
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T234ResourceConfig.c
+@@ -945,91 +945,3 @@ SocGetSocketMask (
+   return 0x1;
+ }
+ 
+-EFI_STATUS
+-EFIAPI
+-GetPartitionInfo (
+-  IN  UINT32  PartitionIndex,
+-  OUT UINT16  *DeviceInstance,
+-  OUT UINT64  *PartitionStartByte,
+-  OUT UINT64  *PartitionSizeBytes
+-  )
+-{
+-  return EFI_UNSUPPORTED;
+-}
+-
+-EFI_STATUS
+-EFIAPI
+-GetPartitionInfoStMm (
+-  IN  UINTN   CpuBlAddress,
+-  IN  UINT32  PartitionIndex,
+-  OUT UINT16  *DeviceInstance,
+-  OUT UINT64  *PartitionStartByte,
+-  OUT UINT64  *PartitionSizeBytes
+-  )
+-{
+-  return EFI_UNSUPPORTED;
+-}
+-
+-EFI_STATUS
+-EFIAPI
+-InValidateActiveBootChain (
+-  VOID
+-  )
+-{
+-  return EFI_UNSUPPORTED;
+-}
+-
+-UINT32
+-EFIAPI
+-PcieIdToInterface (
+-  IN UINT32  PcieId
+-  )
+-{
+-  NV_ASSERT_RETURN (FALSE, return 0, "%a: not implemented!!!\n", __FUNCTION__);
+-  return 0;
+-}
+-
+-UINT32
+-EFIAPI
+-PcieIdToSocket (
+-  IN UINT32  PcieId
+-  )
+-{
+-  NV_ASSERT_RETURN (FALSE, return 0, "%a: not implemented!!!\n", __FUNCTION__);
+-  return 0;
+-}
+-
+-BOOLEAN
+-EFIAPI
+-IsTpmToBeEnabled (
+-  VOID
+-  )
+-{
+-  return FALSE;
+-}
+-
+-BOOLEAN
+-EFIAPI
+-BootChainIsFailed (
+-  IN UINT32  BootChain
+-  )
+-{
+-  return FALSE;
+-}
+-
+-EFI_STATUS
+-EFIAPI
+-SetInactiveBootChainStatus (
+-  IN BOOLEAN  SetGoodStatus
+-  )
+-{
+-  return EFI_SUCCESS;
+-}
+-
+-VOID
+-EFIAPI
+-ClearUpdateBrBctFlag (
+-  VOID
+-  )
+-{
+-}
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T23xPlatformResourceLib.inf b/Silicon/NVIDIA/Library/PlatformResourceLib/T23xPlatformResourceLib.inf
+index 5796774b..16aa0664 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T23xPlatformResourceLib.inf
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T23xPlatformResourceLib.inf
+@@ -34,6 +34,7 @@
+   PlatformResourceLib.c
+   T234ResourceConfig.c
+   CommonResourceConfig.c
++  JetsonResourceDefaults.c
+ 
+ [Guids]
+   gArmMpCoreInfoGuid

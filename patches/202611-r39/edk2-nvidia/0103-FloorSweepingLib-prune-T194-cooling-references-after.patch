@@ -1,0 +1,35 @@
+From be7eec959ed0038b854088bae5a1bd3006068123 Mon Sep 17 00:00:00 2001
+From: Xavier audit proposal <review@xavier.invalid>
+Date: Tue, 15 Dec 2026 10:30:43 -0500
+Subject: [PATCH] FloorSweepingLib: prune T194 cooling references after CPU
+ removal
+
+R35 followed CPU removal with the shared thermal pass on T194.
+The R39 port returns early and leaves a removed cluster in each
+of three NX CPU cooling lists. Linux rejects such a list in full.
+
+Use the existing client path without entering server PCIe pruning.
+Exercise both NX trees and the eight-core AGX control. A separate
+change addresses compact input buffers.
+---
+ Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c | 7 ++-----
+ 1 file changed, 2 insertions(+), 5 deletions(-)
+
+diff --git a/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c b/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c
+index 7339de2d..cea1ce53 100644
+--- a/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c
++++ b/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c
+@@ -759,11 +759,8 @@ FloorSweepDtb (
+ 
+   ChipId = TegraGetChipID ();
+ 
+-  if (ChipId == T194_CHIP_ID) {
+-    return CommonFloorSweepCpus ();
+-  }
+-
+-  if (ChipId == T234_CHIP_ID) {
++  // T194, like T234, can lose a CPU referenced by a cooling map.
++  if ((ChipId == T194_CHIP_ID) || (ChipId == T234_CHIP_ID)) {
+     Status = CommonFloorSweepCpus ();
+     if (!EFI_ERROR (Status)) {
+       Status = FloorSweepGlobalThermals (Dtb);

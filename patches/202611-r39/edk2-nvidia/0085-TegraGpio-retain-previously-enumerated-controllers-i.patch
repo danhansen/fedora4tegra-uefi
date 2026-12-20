@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:14:56 -0500
+Subject: [PATCH] TegraGpio: retain previously enumerated controllers if array
+ growth fails
+
+
+diff --git a/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.c b/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.c
+index 34799749..3e4ff7a3 100644
+--- a/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.c
++++ b/Silicon/NVIDIA/Drivers/TegraGpio/TegraGpioDxe.c
+@@ -532,23 +532,25 @@ DeviceDiscoveryNotify (
+   )
+ {
+   EFI_STATUS               Status;
++  NVIDIA_GPIO_CONTROLLER_ENTRY  *NewArray;
+   UINTN                    GpioBaseAddress = 0;
+   UINTN                    GpioRegionSize  = 0;
+   NON_DISCOVERABLE_DEVICE  *Device         = NULL;
+ 
+   switch (Phase) {
+     case DeviceDiscoveryDriverBindingStart:
+-      mControllerArray = ReallocatePool (
++      NewArray = ReallocatePool (
+                            mControllerCount * sizeof (NVIDIA_GPIO_CONTROLLER_ENTRY),
+                            (mControllerCount + 1) * sizeof (NVIDIA_GPIO_CONTROLLER_ENTRY),
+                            mControllerArray
+                            );
+ 
+-      if (mControllerArray == NULL) {
++      if (NewArray == NULL) {
+         DEBUG ((DEBUG_ERROR, "%a: Failed to allocate new array\r\n", __FUNCTION__));
+         return EFI_OUT_OF_RESOURCES;
+       }
+ 
++      mControllerArray = NewArray;
+       Status = DeviceDiscoveryGetMmioRegion (
+                  ControllerHandle,
+                  1,

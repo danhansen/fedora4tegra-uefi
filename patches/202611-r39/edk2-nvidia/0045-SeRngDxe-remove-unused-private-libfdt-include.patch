@@ -1,0 +1,18 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:19:48 -0500
+Subject: [PATCH] SeRngDxe: remove unused private libfdt include
+
+
+diff --git a/Silicon/NVIDIA/Tegra/T194/Drivers/SeRngDxe/SeRngDxe.c b/Silicon/NVIDIA/Tegra/T194/Drivers/SeRngDxe/SeRngDxe.c
+index f22dc5c8..338c0571 100644
+--- a/Silicon/NVIDIA/Tegra/T194/Drivers/SeRngDxe/SeRngDxe.c
++++ b/Silicon/NVIDIA/Tegra/T194/Drivers/SeRngDxe/SeRngDxe.c
+@@ -17,7 +17,6 @@
+ #include <Library/DeviceDiscoveryDriverLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/TimerLib.h>
+-#include <libfdt.h>
+ #include <Library/CacheMaintenanceLib.h>
+ #include <Protocol/NonDiscoverableDevice.h>
+ 

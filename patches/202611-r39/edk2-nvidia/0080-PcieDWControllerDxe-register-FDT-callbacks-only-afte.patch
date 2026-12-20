@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:09:18 -0500
+Subject: [PATCH] PcieDWControllerDxe: register FDT callbacks only after
+ discovery is resident
+
+
+diff --git a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+index bd63d7cd..e23becff 100644
+--- a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+@@ -1689,48 +1689,36 @@ DeviceDiscoveryNotify (
+   Status    = EFI_SUCCESS;
+ 
+   switch (Phase) {
+-    case DeviceDiscoveryDriverStart:
+-      /* UpdateFdtEventNotification is a driver (not controller)
+-         notification handler, so install it as soon as the driver
+-         starts; no need to wait for binding to any controllers. */
+-
+-      Status = gBS->CreateEventEx (
+-                      EVT_NOTIFY_SIGNAL,
+-                      TPL_CALLBACK,
+-                      UpdateFdtEventNotification,
+-                      NULL,
+-                      &gFdtTableGuid,
+-                      &mFdtTableEvent
+-                      );
+-      if (EFI_ERROR (Status)) {
+-        DEBUG ((
+-          DEBUG_ERROR,
+-          "%a: Failed to create FDT table notification event: %r\r\n",
+-          __FUNCTION__,
+-          Status
+-          ));
+-        break;
+-      }
++    case DeviceDiscoveryDriverBindingStart:
++      // The discovery image is resident only after async status publication.
++      // Register once, before the first controller can yield or publish a bridge.
++      if (mFdtTableEvent == NULL) {
++        Status = gBS->CreateEventEx (
++                        EVT_NOTIFY_SIGNAL,
++                        TPL_CALLBACK,
++                        UpdateFdtEventNotification,
++                        NULL,
++                        &gFdtTableGuid,
++                        &mFdtTableEvent
++                        );
++        if (EFI_ERROR (Status)) {
++          mFdtTableEvent = NULL;
++          break;
++        }
+ 
+-      Status = EfiCreateEventReadyToBootEx (
+-                 TPL_CALLBACK,
+-                 UpdateFdtEventNotification,
+-                 NULL,
+-                 &mReadyToBootEvent
+-                 );
+-      if (EFI_ERROR (Status)) {
+-        DEBUG ((
+-          DEBUG_ERROR,
+-          "%a: Failed to create ready-to-boot notification event: %r\r\n",
+-          __FUNCTION__,
+-          Status
+-          ));
+-        break;
++        Status = EfiCreateEventReadyToBootEx (
++                   TPL_CALLBACK,
++                   UpdateFdtEventNotification,
++                   NULL,
++                   &mReadyToBootEvent
++                   );
++        if (EFI_ERROR (Status)) {
++          gBS->CloseEvent (mFdtTableEvent);
++          mFdtTableEvent = NULL;
++          break;
++        }
+       }
+ 
+-      break;
+-
+-    case DeviceDiscoveryDriverBindingStart:
+       Status = gBS->LocateProtocol (&gNVIDIAConfigurationManagerTokenProtocolGuid, NULL, (VOID **)&CMTokenProtocol);
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "%a: Failed to fird ConfigurationManagerTokenProtocol\n", __FUNCTION__));

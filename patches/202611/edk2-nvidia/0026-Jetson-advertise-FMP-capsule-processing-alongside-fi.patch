@@ -1,0 +1,20 @@
+From a086d468bcd2f8464b07902f2d2d1e7e5c592a2f Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 20:35:28 -0500
+Subject: [PATCH] Jetson: advertise FMP capsule processing alongside file
+ delivery
+
+Expose the format supported by DxeCapsuleLibFmp in OsIndicationsSupported. This does not change runtime variable access, capsule authentication or embedded driver policy.
+
+diff --git a/Platform/NVIDIA/Jetson/Jetson.dsc.inc b/Platform/NVIDIA/Jetson/Jetson.dsc.inc
+index fe927d4367e9bfbd221b8e81241f967997e132c2..9829f28ea5d09f9dd656d72394d3729da8f512f2 100644
+--- a/Platform/NVIDIA/Jetson/Jetson.dsc.inc
++++ b/Platform/NVIDIA/Jetson/Jetson.dsc.inc
+@@ -57,6 +57,7 @@
+ [PcdsPatchableInModule]
+   gFmpDevicePkgTokenSpaceGuid.PcdFmpDeviceImageTypeIdGuid|{GUID("$(SYSTEM_FMP_ESRT_GUID)")}
+   gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleOnDiskSupport|TRUE
++  gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleFmpSupport|TRUE
+   gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleInRamSupport|TRUE
+   gEfiMdeModulePkgTokenSpaceGuid.PcdMaxSizeNonPopulateCapsule|0xc00000
+ 

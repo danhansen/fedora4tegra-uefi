@@ -1,0 +1,643 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:14:50 -0500
+Subject: [PATCH] Tegra: namespace firmware partition library to coexist with
+ upstream GptLib
+
+
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index a34ff8d7..d4679af3 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -267,7 +267,8 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+ !endif
+   SystemResourceLib|Silicon/NVIDIA/Library/SystemResourceLib/SystemResourceLib.inf
+   GoldenRegisterLib|Silicon/NVIDIA/Library/GoldenRegisterLib/GoldenRegisterLib.inf
+-  GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++  NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++  GptLib|MdeModulePkg/Library/GptLib/GptLib.inf
+   DramCarveoutLib|Silicon/NVIDIA/Library/DramCarveoutLib/DramCarveoutLib.inf
+   BootChainInfoLib|Silicon/NVIDIA/Library/BootChainInfoLib/BootChainInfoLib.inf
+   ConfigurationManagerLib|Silicon/NVIDIA/Library/ConfigurationManagerLib/ConfigurationManagerLib.inf
+diff --git a/Platform/NVIDIA/StandaloneMm.common.dsc.inc b/Platform/NVIDIA/StandaloneMm.common.dsc.inc
+index cb9bfd16..a654280f 100644
+--- a/Platform/NVIDIA/StandaloneMm.common.dsc.inc
++++ b/Platform/NVIDIA/StandaloneMm.common.dsc.inc
+@@ -49,7 +49,7 @@
+   StandaloneMmOpteeLib|Silicon/NVIDIA/Library/StandaloneMmOpteeLib/StandaloneMmOpteeLib.inf
+   FwPartitionDeviceLib|Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.inf
+   BootChainInfoLib|Silicon/NVIDIA/Library/BootChainInfoLib/BootChainInfoLib.inf
+-  GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++  NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+   MctpBaseLib|Silicon/NVIDIA/Library/MctpBaseLib/MctpBaseLib.inf
+   MctpNvVdmLib|Silicon/NVIDIA/Library/MctpNvVdmLib/MctpNvVdmLib.inf
+   ImagePropertiesRecordLib|MdeModulePkg/Library/ImagePropertiesRecordLib/ImagePropertiesRecordLib.inf
+diff --git a/Platform/NVIDIA/StandaloneMmFfa.common.dsc.inc b/Platform/NVIDIA/StandaloneMmFfa.common.dsc.inc
+index b1b0e38e..bc0d4d7d 100644
+--- a/Platform/NVIDIA/StandaloneMmFfa.common.dsc.inc
++++ b/Platform/NVIDIA/StandaloneMmFfa.common.dsc.inc
+@@ -100,7 +100,7 @@
+   #
+   Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf {
+     <LibraryClasses>
+-      GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++      NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+   }
+ 
+   #
+@@ -113,7 +113,7 @@
+   #
+   MdeModulePkg/Universal/FaultTolerantWriteDxe/FaultTolerantWriteStandaloneMm.inf {
+     <LibraryClasses>
+-      GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++      NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+       NULL|Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
+   }
+ 
+@@ -127,7 +127,7 @@
+       NULL|Silicon/NVIDIA/Library/VarCheckLockAllLibMm/VarCheckLockAllLibMm.inf
+       NULL|MdeModulePkg/Library/VarCheckUefiLib/VarCheckUefiLib.inf
+       NULL|MdeModulePkg/Library/VarCheckPolicyLib/VarCheckPolicyLibStandaloneMm.inf
+-      GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++      NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+       NULL|Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
+   }
+ 
+diff --git a/Platform/NVIDIA/StandaloneMmOptee/StandaloneMmOptee.dsc.inc b/Platform/NVIDIA/StandaloneMmOptee/StandaloneMmOptee.dsc.inc
+index 118b0b1a..234f3eda 100644
+--- a/Platform/NVIDIA/StandaloneMmOptee/StandaloneMmOptee.dsc.inc
++++ b/Platform/NVIDIA/StandaloneMmOptee/StandaloneMmOptee.dsc.inc
+@@ -102,7 +102,7 @@
+   #
+   Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf {
+     <LibraryClasses>
+-      GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++      NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+   }
+ 
+   #
+@@ -115,7 +115,7 @@
+   #
+   MdeModulePkg/Universal/FaultTolerantWriteDxe/FaultTolerantWriteStandaloneMm.inf {
+     <LibraryClasses>
+-      GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++      NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+       NULL|Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
+       NULL|Silicon/NVIDIA/Drivers/OpteeNvRpmb/FixupPcdRpmb.inf
+   }
+@@ -130,7 +130,7 @@
+       NULL|Silicon/NVIDIA/Library/VarCheckLockAllLibMm/VarCheckLockAllLibMm.inf
+       NULL|MdeModulePkg/Library/VarCheckUefiLib/VarCheckUefiLib.inf
+       NULL|MdeModulePkg/Library/VarCheckPolicyLib/VarCheckPolicyLibStandaloneMm.inf
+-      GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++      NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+       NULL|Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
+       NULL|Silicon/NVIDIA/Drivers/OpteeNvRpmb/FixupPcdRpmb.inf
+   }
+diff --git a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashDxe.inf b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashDxe.inf
+index 426ac81a..a30df786 100644
+--- a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashDxe.inf
++++ b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashDxe.inf
+@@ -34,7 +34,7 @@
+   UefiDriverEntryPoint
+   UefiBootServicesTableLib
+   UefiRuntimeLib
+-  GptLib
++  NvidiaGptLib
+   PlatformResourceLib
+   BootChainInfoLib
+ 
+diff --git a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf
+index ef117947..4cb76eab 100644
+--- a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf
++++ b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf
+@@ -36,7 +36,7 @@
+   MemoryAllocationLib
+   MmServicesTableLib
+   StandaloneMmDriverEntryPoint
+-  GptLib
++  NvidiaGptLib
+   StandaloneMmOpteeLib
+   PlatformResourceLib
+   NvVarIntLib
+diff --git a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbPrivate.h b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbPrivate.h
+index a4e19bdb..24409cca 100644
+--- a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbPrivate.h
++++ b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbPrivate.h
+@@ -23,7 +23,7 @@
+ #include <Library/UefiBootServicesTableLib.h>
+ #include <Library/UefiRuntimeLib.h>
+ #include <Library/DevicePathLib.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/StandaloneMmOpteeDeviceMem.h>
+ 
+ #include <Protocol/FirmwareVolumeBlock.h>
+diff --git a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
+index 13c26aab..5c964a8d 100644
+--- a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
++++ b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
+@@ -29,7 +29,7 @@
+   DebugLib
+   MmServicesTableLib
+   PcdLib
+-  GptLib
++  NvidiaGptLib
+   StandaloneMmOpteeLib
+ 
+ [Pcd]
+diff --git a/Silicon/NVIDIA/Drivers/FwPartitionBlockIoDxe/FwPartitionBlockIoDxe.c b/Silicon/NVIDIA/Drivers/FwPartitionBlockIoDxe/FwPartitionBlockIoDxe.c
+index ce3cc7e4..2961938c 100644
+--- a/Silicon/NVIDIA/Drivers/FwPartitionBlockIoDxe/FwPartitionBlockIoDxe.c
++++ b/Silicon/NVIDIA/Drivers/FwPartitionBlockIoDxe/FwPartitionBlockIoDxe.c
+@@ -16,7 +16,7 @@
+ #include <Library/HobLib.h>
+ #include <Library/DevicePathLib.h>
+ #include <Library/FwPartitionDeviceLib.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/PcdLib.h>
+ #include <Library/PlatformResourceLib.h>
+diff --git a/Silicon/NVIDIA/Drivers/FwPartitionMmDxe/FwPartitionNorFlashStmm.c b/Silicon/NVIDIA/Drivers/FwPartitionMmDxe/FwPartitionNorFlashStmm.c
+index 24385b6d..f80040bb 100644
+--- a/Silicon/NVIDIA/Drivers/FwPartitionMmDxe/FwPartitionNorFlashStmm.c
++++ b/Silicon/NVIDIA/Drivers/FwPartitionMmDxe/FwPartitionNorFlashStmm.c
+@@ -16,7 +16,7 @@
+ #include <Library/DebugLib.h>
+ #include <Library/IoLib.h>
+ #include <Library/FwPartitionDeviceLib.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/PcdLib.h>
+ #include <Library/PlatformResourceLib.h>
+diff --git a/Silicon/NVIDIA/Drivers/FwPartitionNorFlashDxe/FwPartitionNorFlashDxe.c b/Silicon/NVIDIA/Drivers/FwPartitionNorFlashDxe/FwPartitionNorFlashDxe.c
+index 8261883d..682eac7b 100644
+--- a/Silicon/NVIDIA/Drivers/FwPartitionNorFlashDxe/FwPartitionNorFlashDxe.c
++++ b/Silicon/NVIDIA/Drivers/FwPartitionNorFlashDxe/FwPartitionNorFlashDxe.c
+@@ -17,7 +17,7 @@
+ #include <Library/HobLib.h>
+ #include <Library/DevicePathLib.h>
+ #include <Library/FwPartitionDeviceLib.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/PcdLib.h>
+ #include <Library/PlatformResourceLib.h>
+diff --git a/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.c b/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.c
+index 96933e92..daa967eb 100644
+--- a/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.c
++++ b/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.c
+@@ -15,7 +15,7 @@
+ #include <NorFlashPrivate.h>
+ #include <Protocol/QspiController.h>
+ #include <Uefi/UefiGpt.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ 
+ #include <MacronixAsp.h>
+ 
+diff --git a/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.inf b/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.inf
+index 7277f96d..1c0be98e 100644
+--- a/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.inf
++++ b/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.inf
+@@ -41,7 +41,7 @@
+   ArmSvcLib
+   MmServicesTableLib
+   StandaloneMmOpteeLib
+-  GptLib
++  NvidiaGptLib
+ 
+ [Pcd]
+   gEfiMdeModulePkgTokenSpaceGuid.PcdEmuVariableNvModeEnable
+diff --git a/Silicon/NVIDIA/Drivers/SequentialRecordStMm/SequentialRecordStorage.c b/Silicon/NVIDIA/Drivers/SequentialRecordStMm/SequentialRecordStorage.c
+index 7fed28e9..ff96f23b 100644
+--- a/Silicon/NVIDIA/Drivers/SequentialRecordStMm/SequentialRecordStorage.c
++++ b/Silicon/NVIDIA/Drivers/SequentialRecordStMm/SequentialRecordStorage.c
+@@ -10,7 +10,7 @@
+ **/
+ 
+ #include "SequentialRecordPrivate.h"
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/BaseLib.h>
+ #include <Library/Crc8Lib.h>
+ 
+diff --git a/Silicon/NVIDIA/Drivers/SequentialRecordStMm/SequentialRecordStorage.inf b/Silicon/NVIDIA/Drivers/SequentialRecordStMm/SequentialRecordStorage.inf
+index 725d393c..bce76c9c 100644
+--- a/Silicon/NVIDIA/Drivers/SequentialRecordStMm/SequentialRecordStorage.inf
++++ b/Silicon/NVIDIA/Drivers/SequentialRecordStMm/SequentialRecordStorage.inf
+@@ -36,7 +36,7 @@
+   MemoryAllocationLib
+   MmServicesTableLib
+   StandaloneMmDriverEntryPoint
+-  GptLib
++  NvidiaGptLib
+   ArmSvcLib
+   StandaloneMmOpteeLib
+   BaseLib
+diff --git a/Silicon/NVIDIA/Include/Library/GptLib.h b/Silicon/NVIDIA/Include/Library/GptLib.h
+deleted file mode 100644
+index 31e0986e..00000000
+--- a/Silicon/NVIDIA/Include/Library/GptLib.h
++++ /dev/null
+@@ -1,161 +0,0 @@
+-/** @file
+-
+-  GPT - GUID Partition Table Library Public Interface
+-        This implementation of GPT uses just the secondary GPT table.
+-
+-  SPDX-FileCopyrightText: Copyright (c) 2021-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+-
+-  SPDX-License-Identifier: BSD-2-Clause-Patent
+-
+-**/
+-
+-#ifndef __GPTLIB_H__
+-#define __GPTLIB_H__
+-
+-#include <Uefi/UefiBaseType.h>
+-#include <Uefi/UefiSpec.h>
+-
+-#define NVIDIA_GPT_BLOCK_SIZE   512
+-#define NVIDIA_GPT_MAX_ENTRIES  128
+-#define NVIDIA_GPT_ALIGN_MIN    SIZE_64KB
+-
+-#define NVIDIA_GPT_PARTITION_TABLE_SIZE  (NVIDIA_GPT_MAX_ENTRIES * sizeof (EFI_PARTITION_ENTRY))
+-
+-/**
+-  Validate GPT header structure
+-
+-  @param[in]    Header                  Pointer to GPT header structure
+-
+-  @retval       EFI_SUCCESS             Header is valid
+-  @retval       EFI_VOLUME_CORRUPTED    Header is invalid
+-**/
+-EFI_STATUS
+-EFIAPI
+-GptValidateHeader (
+-  IN EFI_PARTITION_TABLE_HEADER  *Header
+-  );
+-
+-/**
+-  Get the partition table starting LBA
+-
+-  @param[in]    Header          Pointer to GPT header structure
+-  @param[in]    DeviceBytes     Size of the device in bytes
+-
+-  @retval       EFI_LBA         LBA of the partition table
+-**/
+-EFI_LBA
+-EFIAPI
+-GptPartitionTableLba (
+-  IN EFI_PARTITION_TABLE_HEADER  *Header,
+-  IN UINT64                      DeviceBytes
+-  );
+-
+-/**
+-  Get the partition table size for all entries in bytes
+-
+-  @param[in]    Header          Pointer to GPT header structure
+-
+-  @retval       UINTN           Size of the partition table in bytes
+-**/
+-UINTN
+-EFIAPI
+-GptPartitionTableSizeInBytes (
+-  IN CONST EFI_PARTITION_TABLE_HEADER  *Header
+-  );
+-
+-/**
+-  Validate the partition table CRC
+-
+-  @param[in]    Header                  Pointer to GPT header structure
+-  @param[in]    PartitionTable          Pointer to GPT partition table first entry
+-
+-  @retval       EFI_SUCCESS             Partition table is valid
+-  @retval       EFI_CRC_ERROR           Partition table has invalid CRC
+-  @retval       EFI_VOLUME_CORRUPTED    Partition table entry had invalid LBA range
+-**/
+-EFI_STATUS
+-EFIAPI
+-GptValidatePartitionTable (
+-  IN CONST EFI_PARTITION_TABLE_HEADER  *Header,
+-  IN VOID                              *PartitionTable
+-  );
+-
+-/**
+-  Find a partition table entry by its partition name field
+-
+-  @param[in]    Header          Pointer to GPT header structure
+-  @param[in]    PartitionTable  Pointer to GPT partition table first entry
+-  @param[in]    Name            Pointer to the name string to find
+-
+-  @retval       NULL            Partition not found with that name
+-  @retval       Other           Pointer to the matching partition table entry
+-**/
+-CONST EFI_PARTITION_ENTRY *
+-EFIAPI
+-GptFindPartitionByName (
+-  IN CONST EFI_PARTITION_TABLE_HEADER  *Header,
+-  IN CONST VOID                        *PartitionTable,
+-  IN CONST CHAR16                      *Name
+-  );
+-
+-/**
+-  Return the size of a partition in blocks
+-
+-  @param[in]    Partition       Pointer to GPT partition table entry
+-
+-  @retval       UINT64          Size of the partition in blocks
+-**/
+-UINT64
+-EFIAPI
+-GptPartitionSizeInBlocks (
+-  CONST EFI_PARTITION_ENTRY  *Partition
+-  );
+-
+-/**
+-  Return the offset of the GPT header in bytes.
+-
+-  @param[in]    BootChain       Active boot chain (0=A, 1=B).
+-  @param[in]    DeviceSize      Size of flash device in bytes.
+-  @param[in]    DeviceBlockSize Block size of flash device in bytes.
+-
+-  @retval       UINTN           Offset of the GPT in bytes.
+-**/
+-UINTN
+-EFIAPI
+-GptGetHeaderOffset (
+-  UINT32  BootChain,
+-  UINTN   DeviceSize,
+-  UINT32  DeviceBlockSize
+-  );
+-
+-/**
+-  Return the offset of the GPT data in bytes.
+-
+-  @param[in]    BootChain       Active boot chain (0=A, 1=B).
+-  @param[in]    DeviceSize      Size of flash device in bytes.
+-  @param[in]    DeviceBlockSize Block size of flash device in bytes.
+-
+-  @retval       UINTN           Offset of the GPT data in bytes.
+-
+-**/
+-UINTN
+-EFIAPI
+-GptGetGptDataOffset (
+-  UINT32  BootChain,
+-  UINTN   DeviceSize,
+-  UINT32  DeviceBlockSize
+-  );
+-
+-/**
+-  Return the size of the GPT data in bytes.
+-
+-  @retval       UINTN           Size of the GPT data in bytes.
+-
+-**/
+-UINTN
+-EFIAPI
+-GptGetGptDataSize (
+-  VOID
+-  );
+-
+-#endif
+diff --git a/Silicon/NVIDIA/Include/Library/NvidiaGptLib.h b/Silicon/NVIDIA/Include/Library/NvidiaGptLib.h
+new file mode 100644
+index 00000000..31e0986e
+--- /dev/null
++++ b/Silicon/NVIDIA/Include/Library/NvidiaGptLib.h
+@@ -0,0 +1,161 @@
++/** @file
++
++  GPT - GUID Partition Table Library Public Interface
++        This implementation of GPT uses just the secondary GPT table.
++
++  SPDX-FileCopyrightText: Copyright (c) 2021-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++
++  SPDX-License-Identifier: BSD-2-Clause-Patent
++
++**/
++
++#ifndef __GPTLIB_H__
++#define __GPTLIB_H__
++
++#include <Uefi/UefiBaseType.h>
++#include <Uefi/UefiSpec.h>
++
++#define NVIDIA_GPT_BLOCK_SIZE   512
++#define NVIDIA_GPT_MAX_ENTRIES  128
++#define NVIDIA_GPT_ALIGN_MIN    SIZE_64KB
++
++#define NVIDIA_GPT_PARTITION_TABLE_SIZE  (NVIDIA_GPT_MAX_ENTRIES * sizeof (EFI_PARTITION_ENTRY))
++
++/**
++  Validate GPT header structure
++
++  @param[in]    Header                  Pointer to GPT header structure
++
++  @retval       EFI_SUCCESS             Header is valid
++  @retval       EFI_VOLUME_CORRUPTED    Header is invalid
++**/
++EFI_STATUS
++EFIAPI
++GptValidateHeader (
++  IN EFI_PARTITION_TABLE_HEADER  *Header
++  );
++
++/**
++  Get the partition table starting LBA
++
++  @param[in]    Header          Pointer to GPT header structure
++  @param[in]    DeviceBytes     Size of the device in bytes
++
++  @retval       EFI_LBA         LBA of the partition table
++**/
++EFI_LBA
++EFIAPI
++GptPartitionTableLba (
++  IN EFI_PARTITION_TABLE_HEADER  *Header,
++  IN UINT64                      DeviceBytes
++  );
++
++/**
++  Get the partition table size for all entries in bytes
++
++  @param[in]    Header          Pointer to GPT header structure
++
++  @retval       UINTN           Size of the partition table in bytes
++**/
++UINTN
++EFIAPI
++GptPartitionTableSizeInBytes (
++  IN CONST EFI_PARTITION_TABLE_HEADER  *Header
++  );
++
++/**
++  Validate the partition table CRC
++
++  @param[in]    Header                  Pointer to GPT header structure
++  @param[in]    PartitionTable          Pointer to GPT partition table first entry
++
++  @retval       EFI_SUCCESS             Partition table is valid
++  @retval       EFI_CRC_ERROR           Partition table has invalid CRC
++  @retval       EFI_VOLUME_CORRUPTED    Partition table entry had invalid LBA range
++**/
++EFI_STATUS
++EFIAPI
++GptValidatePartitionTable (
++  IN CONST EFI_PARTITION_TABLE_HEADER  *Header,
++  IN VOID                              *PartitionTable
++  );
++
++/**
++  Find a partition table entry by its partition name field
++
++  @param[in]    Header          Pointer to GPT header structure
++  @param[in]    PartitionTable  Pointer to GPT partition table first entry
++  @param[in]    Name            Pointer to the name string to find
++
++  @retval       NULL            Partition not found with that name
++  @retval       Other           Pointer to the matching partition table entry
++**/
++CONST EFI_PARTITION_ENTRY *
++EFIAPI
++GptFindPartitionByName (
++  IN CONST EFI_PARTITION_TABLE_HEADER  *Header,
++  IN CONST VOID                        *PartitionTable,
++  IN CONST CHAR16                      *Name
++  );
++
++/**
++  Return the size of a partition in blocks
++
++  @param[in]    Partition       Pointer to GPT partition table entry
++
++  @retval       UINT64          Size of the partition in blocks
++**/
++UINT64
++EFIAPI
++GptPartitionSizeInBlocks (
++  CONST EFI_PARTITION_ENTRY  *Partition
++  );
++
++/**
++  Return the offset of the GPT header in bytes.
++
++  @param[in]    BootChain       Active boot chain (0=A, 1=B).
++  @param[in]    DeviceSize      Size of flash device in bytes.
++  @param[in]    DeviceBlockSize Block size of flash device in bytes.
++
++  @retval       UINTN           Offset of the GPT in bytes.
++**/
++UINTN
++EFIAPI
++GptGetHeaderOffset (
++  UINT32  BootChain,
++  UINTN   DeviceSize,
++  UINT32  DeviceBlockSize
++  );
++
++/**
++  Return the offset of the GPT data in bytes.
++
++  @param[in]    BootChain       Active boot chain (0=A, 1=B).
++  @param[in]    DeviceSize      Size of flash device in bytes.
++  @param[in]    DeviceBlockSize Block size of flash device in bytes.
++
++  @retval       UINTN           Offset of the GPT data in bytes.
++
++**/
++UINTN
++EFIAPI
++GptGetGptDataOffset (
++  UINT32  BootChain,
++  UINTN   DeviceSize,
++  UINT32  DeviceBlockSize
++  );
++
++/**
++  Return the size of the GPT data in bytes.
++
++  @retval       UINTN           Size of the GPT data in bytes.
++
++**/
++UINTN
++EFIAPI
++GptGetGptDataSize (
++  VOID
++  );
++
++#endif
+diff --git a/Silicon/NVIDIA/Library/BrBctUpdateDeviceLib/BrBctUpdateDeviceLib.inf b/Silicon/NVIDIA/Library/BrBctUpdateDeviceLib/BrBctUpdateDeviceLib.inf
+index a5fe8c7b..32c4be68 100644
+--- a/Silicon/NVIDIA/Library/BrBctUpdateDeviceLib/BrBctUpdateDeviceLib.inf
++++ b/Silicon/NVIDIA/Library/BrBctUpdateDeviceLib/BrBctUpdateDeviceLib.inf
+@@ -25,7 +25,7 @@
+   BaseLib
+   DebugLib
+   FwPartitionDeviceLib
+-  GptLib
++  NvidiaGptLib
+   PcdLib
+   PlatformResourceLib
+ 
+diff --git a/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.c b/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.c
+index b97df362..5ec18102 100644
+--- a/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.c
++++ b/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.c
+@@ -12,7 +12,7 @@
+ #include <Library/BootChainInfoLib.h>
+ #include <Library/DebugLib.h>
+ #include <Library/FwPartitionDeviceLib.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/NVIDIADebugLib.h>
+ #include <Library/TegraPlatformInfoLib.h>
+diff --git a/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.inf b/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.inf
+index b11334e4..c6b7aad1 100644
+--- a/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.inf
++++ b/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.inf
+@@ -26,7 +26,7 @@
+   BaseLib
+   BootChainInfoLib
+   DebugLib
+-  GptLib
++  NvidiaGptLib
+ 
+ [Pcd]
+   gNVIDIATokenSpaceGuid.PcdGptIsPerBootChain
+diff --git a/Silicon/NVIDIA/Library/GptLib/GptLib.c b/Silicon/NVIDIA/Library/GptLib/GptLib.c
+index 886d2028..4f31a95a 100644
+--- a/Silicon/NVIDIA/Library/GptLib/GptLib.c
++++ b/Silicon/NVIDIA/Library/GptLib/GptLib.c
+@@ -9,7 +9,7 @@
+ 
+ **/
+ 
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/BaseLib.h>
+ #include <Library/NVIDIADebugLib.h>
+ 
+diff --git a/Silicon/NVIDIA/Library/GptLib/GptLib.inf b/Silicon/NVIDIA/Library/GptLib/GptLib.inf
+index 909c976c..8b3d9db5 100644
+--- a/Silicon/NVIDIA/Library/GptLib/GptLib.inf
++++ b/Silicon/NVIDIA/Library/GptLib/GptLib.inf
+@@ -11,11 +11,11 @@
+ 
+ [Defines]
+   INF_VERSION                    = 0x00010005
+-  BASE_NAME                      = GptLib
++  BASE_NAME                      = NvidiaGptLib
+   FILE_GUID                      = 515188ea-9abd-4b2a-b9a6-e7639a126170
+   MODULE_TYPE                    = BASE
+   VERSION_STRING                 = 1.0
+-  LIBRARY_CLASS                  = GptLib
++  LIBRARY_CLASS                  = NvidiaGptLib
+ 
+ [Sources.common]
+   GptLib.c

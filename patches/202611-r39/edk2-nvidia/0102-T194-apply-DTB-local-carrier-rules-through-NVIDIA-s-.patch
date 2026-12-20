@@ -1,0 +1,120 @@
+From 10f294dd3234f13557381e78d61f2b853f4437ce Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:49:28 -0500
+Subject: [PATCH] T194: apply DTB-local carrier rules through NVIDIA's kernel
+ overlay matcher
+
+Only opt in for distribution trees suppressing the BSP overlays. Copy the unaligned property into a page-terminated overlay list and publish a successful result once, before platform fixups.
+---
+ .../DxeDtPlatformDtbKernelLoaderLib.c         | 70 +++++++++++++++++++
+ .../DxeDtPlatformDtbKernelLoaderLib.inf       |  2 +
+ 2 files changed, 72 insertions(+)
+
+diff --git a/Silicon/NVIDIA/Library/DxeDtPlatformDtbLoaderLib/DxeDtPlatformDtbKernelLoaderLib.c b/Silicon/NVIDIA/Library/DxeDtPlatformDtbLoaderLib/DxeDtPlatformDtbKernelLoaderLib.c
+index 511c87c3b3c8378c4305ea36aac19b51b9b19fbb..2e4f585cf7dfe5f1484a87d8265dca75deb43ffa 100644
+--- a/Silicon/NVIDIA/Library/DxeDtPlatformDtbLoaderLib/DxeDtPlatformDtbKernelLoaderLib.c
++++ b/Silicon/NVIDIA/Library/DxeDtPlatformDtbLoaderLib/DxeDtPlatformDtbKernelLoaderLib.c
+@@ -11,6 +11,7 @@
+ 
+ #include <Library/ArmSmcLib.h>
+ #include <Library/BaseLib.h>
++#include <Library/BaseMemoryLib.h>
+ #include <Library/HobLib.h>
+ #include <Library/DebugLib.h>
+ #include <Library/UefiLib.h>
+@@ -521,6 +522,68 @@ ProcessDsuPmu (
+   }
+ }
+ 
++// A distribution DTB may use different paths and bindings from the BSP.
++// Keep its carrier rules with that DTB, but use the same NVIDIA matcher.
++STATIC
++EFI_STATUS
++ApplyCarrierOverlay (
++  IN OUT VOID   *Dtb,
++  IN     INT32  UefiNode,
++  IN     CHAR8  *Module
++  )
++{
++  CONST VOID  *Data;
++  INT32       Length;
++  VOID        *Overlay;
++  VOID        *Base;
++  UINTN       Size;
++  EFI_STATUS  Status;
++
++  Data = FdtGetProp (Dtb, UefiNode, "nvidia,carrier-overlay", &Length);
++  if (Data == NULL) {
++    return EFI_SUCCESS;
++  }
++
++  Size = FdtTotalSize (Dtb);
++  if ((Length < (INT32)sizeof (FDT_HEADER)) || ((UINTN)Length > Size)) {
++    return EFI_INVALID_PARAMETER;
++  }
++
++  // NVIDIA walks a 4 KiB-aligned list. Supply one aligned DTBO and an
++  // empty header at the next boundary, independent of property alignment.
++  Overlay = AllocatePages (EFI_SIZE_TO_PAGES (Length) + 1);
++  if (Overlay == NULL) {
++    return EFI_OUT_OF_RESOURCES;
++  }
++
++  CopyMem (Overlay, Data, Length);
++  ZeroMem ((UINT8 *)Overlay + EFI_PAGES_TO_SIZE (EFI_SIZE_TO_PAGES (Length)), sizeof (FDT_HEADER));
++  Status = EFI_INVALID_PARAMETER;
++  if ((FdtTotalSize (Overlay) != (UINT32)Length) || (FdtCheckHeader (Overlay) != 0)) {
++    goto Done;
++  }
++
++  // libfdt can invalidate both operands on failure. Publish only a
++  // complete result and consume the property once across notifications.
++  Base = AllocateCopyPool (Size, Dtb);
++  if (Base == NULL) {
++    Status = EFI_OUT_OF_RESOURCES;
++    goto Done;
++  }
++
++  if (FdtDelProp (Base, UefiNode, "nvidia,carrier-overlay") == 0) {
++    Status = ApplyTegraDeviceTreeOverlay (Base, Overlay, Module);
++    if (!EFI_ERROR (Status)) {
++      CopyMem (Dtb, Base, Size);
++    }
++  }
++
++  FreePool (Base);
++Done:
++  FreePages (Overlay, EFI_SIZE_TO_PAGES (Length) + 1);
++  return Status;
++}
++
+ VOID
+ EFIAPI
+ UpdateFdt (
+@@ -561,6 +624,13 @@ UpdateFdt (
+     }
+   }
+ 
++  if (FirmwareMediaOverlaysApplied && (TegraGetChipID () == T194_CHIP_ID)) {
++    Status = ApplyCarrierOverlay (Dtb, NodeOffset, SWModule);
++    if (EFI_ERROR (Status)) {
++      DEBUG ((DEBUG_ERROR, "%a: carrier overlay failed: %r\r\n", __FUNCTION__, Status));
++    }
++  }
++
+   if (!FirmwareMediaOverlaysApplied) {
+     // Apply kernel-dtb overlays
+     DEBUG ((DEBUG_ERROR, "%a: Applying overlays from firmware media.\r\n", __FUNCTION__));
+diff --git a/Silicon/NVIDIA/Library/DxeDtPlatformDtbLoaderLib/DxeDtPlatformDtbKernelLoaderLib.inf b/Silicon/NVIDIA/Library/DxeDtPlatformDtbLoaderLib/DxeDtPlatformDtbKernelLoaderLib.inf
+index e5c3cc712a897a670d47683ecd37ac98219d5946..24758f18fb4cfe9e66db880fd2b22cbbbae35051 100644
+--- a/Silicon/NVIDIA/Library/DxeDtPlatformDtbLoaderLib/DxeDtPlatformDtbKernelLoaderLib.inf
++++ b/Silicon/NVIDIA/Library/DxeDtPlatformDtbLoaderLib/DxeDtPlatformDtbKernelLoaderLib.inf
+@@ -28,6 +28,8 @@
+ [LibraryClasses]
+   ArmSmcLib
+   BaseLib
++  BaseMemoryLib
++  MemoryAllocationLib
+   HobLib
+   FdtLib
+   PrintLib

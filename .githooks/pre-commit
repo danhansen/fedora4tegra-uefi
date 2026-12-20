@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+import importlib.util
+from pathlib import Path
+import re
+import subprocess
+
+root = Path(subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], text=True).strip())
+spec = importlib.util.spec_from_file_location('repo', root / 'repository.py')
+repo = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(repo)
+allowed = {str(p.relative_to(root)) for p in repo.public_files(root)}
+staged = subprocess.check_output(['git', 'diff', '--cached', '--diff-filter=ACMR', '--name-only', '-z']).decode().split('\0')
+for name in filter(None, staged):
+    if name not in allowed:
+        raise SystemExit('File is outside the public source allowlist: ' + name)
+    data = subprocess.check_output(['git', 'show', ':' + name])
+    if re.search(rb'-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{30,}\b', data):
+        raise SystemExit('Possible private key/access token staged in: ' + name)

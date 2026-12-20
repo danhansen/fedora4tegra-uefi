@@ -1,0 +1,39 @@
+From 16185b7efc24a9700269a8b9373558f018886d7c Mon Sep 17 00:00:00 2001
+From: Bob Morgan <bobm@nvidia.com>
+Date: Fri, 19 Sep 2025 17:46:45 -0700
+Subject: [PATCH] fix(FmpDeviceLib): avoid possible uninitialized pointer
+
+Add checks to prevent access to uninitialized pointer in
+FmpTegraCheckImage() if system only has one FwImage detected.
+
+Signed-off-by: Bob Morgan <bobm@nvidia.com>
+Reviewed-by: Jeff Brasen <jbrasen@nvidia.com>
+Reviewed-by: Jake Garver <jake@nvidia.com>
+Tested-by: Jake Garver <jake@nvidia.com>
+(cherry picked from commit 2ca70ff7516ffec7b2c91fe1594e653a174abece)
+
+diff --git a/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c b/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c
+index 84ba7fc39d273c587607190b9c4562583958f521..b2d8a4594a49c4068c42769417cf9ca1aaf36c06 100644
+--- a/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c
++++ b/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c
+@@ -1325,7 +1325,7 @@ FmpTegraCheckImage (
+   UINTN                        Index;
+   UINTN                        ImageCount;
+   CHAR16                       SingleImageNameBuffer[FW_IMAGE_NAME_LENGTH];
+-  CONST CHAR16                 *SingleImageName;
++  CONST CHAR16                 *SingleImageName = NULL;
+   NVIDIA_FW_IMAGE_PROTOCOL     **FwImageProtocolArray;
+   CONST FW_PACKAGE_IMAGE_INFO  *PkgImageInfo;
+   BOOLEAN                      Canceled;
+@@ -1451,7 +1451,10 @@ FmpTegraCheckImage (
+     FwImageProtocol = FwImageProtocolArray[Index];
+     ImageName       = FwImageProtocol->ImageName;
+ 
+-    if ((ImageCount == 1) && (StrCmp (ImageName, SingleImageName) != 0)) {
++    if ((ImageCount == 1) &&
++        (SingleImageName != NULL) &&
++        (StrCmp (ImageName, SingleImageName) != 0))
++    {
+       continue;
+     }
+ 

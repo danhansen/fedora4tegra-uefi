@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:14:13 -0500
+Subject: [PATCH] MceAriLib: retain HOB validation without unused pointer
+
+
+diff --git a/Silicon/NVIDIA/Library/MceAriLib/MceAriLib.c b/Silicon/NVIDIA/Library/MceAriLib/MceAriLib.c
+index 27f91060..5d097b8a 100644
+--- a/Silicon/NVIDIA/Library/MceAriLib/MceAriLib.c
++++ b/Silicon/NVIDIA/Library/MceAriLib/MceAriLib.c
+@@ -350,7 +350,6 @@ MceAriMpidrToLinearCoreId (
+   UINTN                         Core;
+   UINTN                         LinearCoreId;
+   VOID                          *Hob;
+-  TEGRA_PLATFORM_RESOURCE_INFO  *PlatformResourceInfo;
+ 
+   Hob = GetFirstGuidHob (&gNVIDIAPlatformResourceDataGuid);
+   NV_ASSERT_RETURN (
+@@ -360,8 +359,6 @@ MceAriMpidrToLinearCoreId (
+     "Failed to get PlatformResourceInfo\r\n"
+     );
+ 
+-  PlatformResourceInfo = (TEGRA_PLATFORM_RESOURCE_INFO *)GET_GUID_HOB_DATA (Hob);
+-
+   Cluster = (Mpidr >> MPIDR_AFF2_SHIFT) & MPIDR_AFFLVL_MASK;
+   Core    = (Mpidr >> MPIDR_AFF1_SHIFT) & MPIDR_AFFLVL_MASK;
+   NV_ASSERT_RETURN (

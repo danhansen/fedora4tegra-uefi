@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:15:15 -0500
+Subject: [PATCH] UsbPadCtl: validate T194 clock allocation and release both
+ tables on failure
+
+
+diff --git a/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlDxe.c b/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlDxe.c
+index 25de7f33..a2d4f185 100644
+--- a/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlDxe.c
++++ b/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlDxe.c
+@@ -168,7 +168,7 @@ DeviceDiscoveryNotify (
+         /* Initialize Platform specific USB Ports information from DT */
+         Status = InitPlatInfo194 (DeviceTreeNode, &Private->PlatConfig);
+         if (Status != EFI_SUCCESS) {
+-          return Status;
++          goto ErrorExit;
+         }
+       } else if ((CompareGuid (NonDiscoverableProtocol->Type, &gNVIDIANonDiscoverableT234UsbPadDeviceGuid)) ||
+                  (CompareGuid (NonDiscoverableProtocol->Type, &gNVIDIANonDiscoverableCurrentUsbPadDeviceGuid)))
+@@ -290,6 +290,16 @@ DeviceDiscoveryNotify (
+ 
+ ErrorExit:
+       if (Private != NULL) {
++        if (Private->mUsbPadCtlProtocol.InitHw == InitUsbHw194) {
++          if (Private->PlatConfig.Usb2ClockIds != NULL) {
++            FreePool (Private->PlatConfig.Usb2ClockIds);
++          }
++
++          if (Private->PlatConfig.Usb2Ports != NULL) {
++            FreePool (Private->PlatConfig.Usb2Ports);
++          }
++        }
++
+         FreePool (Private);
+       }
+ 
+diff --git a/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c b/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c
+index b0c4f131..45ce8ce4 100644
+--- a/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c
++++ b/Silicon/NVIDIA/Drivers/UsbPadCtlDxe/UsbPadCtlTegra194.c
+@@ -694,6 +694,11 @@ FindUsb2PadClocks (
+   BpmpPhandle = SwapBytes32 (ClockIds[0]);
+   ASSERT (BpmpPhandle <= MAX_UINT16);
+   PlatConfig->Usb2ClockIds = AllocateZeroPool (sizeof (UINT32) * PlatConfig->NumUsb2Clocks);
++  if (PlatConfig->Usb2ClockIds == NULL) {
++    PlatConfig->NumUsb2Clocks = 0;
++    return EFI_OUT_OF_RESOURCES;
++  }
++
+   for (Index = 0; Index < PlatConfig->NumUsb2Clocks; Index++) {
+     PlatConfig->Usb2ClockIds[Index] = ((BpmpPhandle << 16) | SwapBytes32 (ClockIds[2 * Index + 1]));
+   }
+@@ -707,6 +712,7 @@ InitPlatInfo194 (
+   PADCTL_PLAT_CONFIG                      *PlatConfig
+   )
+ {
++  EFI_STATUS  Status;
+   PORT_INFO   *Ports = NULL, *Usb2Ports, *Usb3Ports;
+   UINT32      i;
+   INT32       NodeOffset = -1;
+@@ -727,17 +733,16 @@ InitPlatInfo194 (
+   Usb2Ports = PlatConfig->Usb2Ports;
+   Usb3Ports = PlatConfig->Usb3Ports;
+ 
+-  if (FindUsb2PadClocks (PlatConfig, DeviceTreeNode) != EFI_SUCCESS) {
++  Status = FindUsb2PadClocks (PlatConfig, DeviceTreeNode);
++  if (EFI_ERROR (Status)) {
+     DEBUG ((DEBUG_ERROR, "Couldn't find USB2 Clocks Info in Device Tree\n"));
+-    FreePool (Ports);
+-    return EFI_UNSUPPORTED;
++    return Status;
+   }
+ 
+   /* Finding the USB2 Ports that are enabled on the Platform */
+   PortsOffset = FdtSubnodeOffset (DeviceTreeNode->DeviceTreeBase, DeviceTreeNode->NodeOffset, "ports");
+   if (PortsOffset < 0) {
+     DEBUG ((DEBUG_ERROR, "Couldn't find USB Ports\n"));
+-    FreePool (Ports);
+     return EFI_UNSUPPORTED;
+   }
+ 

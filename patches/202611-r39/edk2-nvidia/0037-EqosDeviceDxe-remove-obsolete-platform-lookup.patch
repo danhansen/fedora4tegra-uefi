@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:17:11 -0500
+Subject: [PATCH] EqosDeviceDxe: remove obsolete platform lookup
+
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index 58ad2139..ee374ba1 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -186,7 +186,6 @@ DeviceDiscoveryNotify (
+   EFI_DEVICE_PATH_PROTOCOL     *DevicePathOrig;
+   CONST UINT32                 *ResetGpioProp;
+   NON_DISCOVERABLE_DEVICE      *Device;
+-  TEGRA_PLATFORM_TYPE          PlatformType;
+   BOOLEAN                      FlipResetMode;
+   UINT32                       PhyNodeHandle;
+   INT32                        PhyNodeOffset;
+@@ -199,7 +198,6 @@ DeviceDiscoveryNotify (
+   BOOLEAN                      T26xMgbe;
+   INT32                        NodeOffset;
+ 
+-  PlatformType = TegraGetPlatform ();
+   switch (Phase) {
+     case DeviceDiscoveryDriverBindingSupported:
+       // check DTB root node for t268

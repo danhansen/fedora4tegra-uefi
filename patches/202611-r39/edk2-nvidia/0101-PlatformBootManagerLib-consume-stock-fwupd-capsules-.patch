@@ -1,0 +1,401 @@
+From d0d3791dc885870a3715d1bb9be0669685ea5e0a Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 19:54:19 -0500
+Subject: [PATCH] PlatformBootManagerLib: consume stock fwupd capsules on
+ read-only AGX
+
+Keep explicit OsIndications requests on the standard CoD path. On the qualified P2888 eMMC layout stock fwupd cannot set the runtime bit. Only accept its system capsule on a single eMMC ESP; do not relocate all files or clear BootNext on speculative scans. Require synchronous FMP format, successful deletion, flush and absence before using UpdateCapsule. Reset only on success. Leave NX and RCM alone.
+---
+ .../PlatformBootManagerLib/PlatformBm.c       |   2 +
+ .../PlatformBootManagerLib/PlatformBm.h       |   5 +
+ .../PlatformBootManagerLib.inf                |   9 +
+ .../XavierEmmcCapsule.c                       | 306 ++++++++++++++++++
+ 4 files changed, 322 insertions(+)
+ create mode 100644 Silicon/NVIDIA/Library/PlatformBootManagerLib/XavierEmmcCapsule.c
+
+diff --git a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
+index 07ef2cc6..0f884c21 100644
+--- a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
++++ b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
+@@ -2697,6 +2697,8 @@ HandleCapsules (
+         Status
+         ));
+     }
++  } else if (!NeedReset && !PlatformGetSingleBootApp (NULL)) {
++    NeedReset = TryXavierEmmcCapsule ();
+   }
+ 
+   //
+diff --git a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.h b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.h
+index ef91df64..0f6eff13 100644
+--- a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.h
++++ b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.h
+@@ -86,4 +86,9 @@ CheckUefiShellLoadOption (
+   OUT BOOLEAN  *UefiShellEnabled
+   );
+ 
++BOOLEAN
++TryXavierEmmcCapsule (
++  VOID
++  );
++
+ #endif // _PLATFORM_BM_H_
+diff --git a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
+index 950aca71..0f14657a 100644
+--- a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
++++ b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
+@@ -28,6 +28,7 @@
+ [Sources]
+   PlatformBm.c
+   PlatformBm.h
++  XavierEmmcCapsule.c
+ 
+ [Packages]
+   EmbeddedPkg/EmbeddedPkg.dec
+@@ -68,6 +69,7 @@
+   StatusRegLib
+   AndroidBcbLib
+   FastbootUtilityLib
++  FileHandleLib
+ 
+ [FeaturePcd]
+   gNVIDIATokenSpaceGuid.PcdQuickBootSupported
+@@ -102,9 +104,14 @@
+   gNVIDIATokenSpaceGuid.PcdEnumerationTimeoutMs
+   gNVIDIATokenSpaceGuid.PcdBootManagerConOutAttributes
+   gNVIDIATokenSpaceGuid.PcdBootAndroidImage
++  gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleOnDiskSupport
++  gEfiMdeModulePkgTokenSpaceGuid.PcdMaxSizeNonPopulateCapsule
++  gEfiMdeModulePkgTokenSpaceGuid.PcdSystemFmpCapsuleImageTypeIdGuid
+ 
+ [Guids]
+   gEfiFileInfoGuid
++  gEfiPartTypeSystemPartGuid
++  gEfiFmpCapsuleGuid
+   gEfiFileSystemInfoGuid
+   gEfiFileSystemVolumeLabelInfoIdGuid
+   gEfiFirmwarePerformanceGuid
+@@ -124,6 +131,8 @@
+ 
+ [Protocols]
+   gEfiDevicePathProtocolGuid
++  gEfiBlockIoProtocolGuid
++  gEfiPartitionInfoProtocolGuid
+   gEfiGraphicsOutputProtocolGuid
+   gEfiLoadedImageProtocolGuid
+   gEfiPciRootBridgeIoProtocolGuid
+diff --git a/Silicon/NVIDIA/Library/PlatformBootManagerLib/XavierEmmcCapsule.c b/Silicon/NVIDIA/Library/PlatformBootManagerLib/XavierEmmcCapsule.c
+new file mode 100644
+index 00000000..7e3780d4
+--- /dev/null
++++ b/Silicon/NVIDIA/Library/PlatformBootManagerLib/XavierEmmcCapsule.c
+@@ -0,0 +1,306 @@
++/** @file
++  Single-shot fwupd delivery for the read-only AGX Xavier eMMC profile.
++
++  SPDX-License-Identifier: BSD-2-Clause-Patent
++**/
++
++#include <PiDxe.h>
++#include <Guid/FmpCapsule.h>
++#include <Guid/RtPropertiesTable.h>
++#include <Library/BaseCryptLib.h>
++#include <Library/CapsuleLib.h>
++#include <Library/FileHandleLib.h>
++#include <Library/HobLib.h>
++#include <Library/PlatformResourceLib.h>
++#include <Library/PrintLib.h>
++#include <Protocol/BlockIo.h>
++#include <Protocol/PartitionInfo.h>
++#include "PlatformBm.h"
++
++#define AGX_CVM     "699-82888-0004-400 "
++#define AGX_COMPAT  "2888-400-0004--1-2-jetson-agx-xavier-devkit-"
++
++STATIC
++BOOLEAN
++IsReadOnlyAgx (
++  VOID
++  )
++{
++  VOID                          *Hob;
++  TEGRA_PLATFORM_RESOURCE_INFO   *Info;
++  EFI_RT_PROPERTIES_TABLE        *Rt;
++  CHAR8                          Spec[sizeof (AGX_COMPAT)];
++  UINTN                          Size;
++
++  Hob = GetFirstGuidHob (&gNVIDIAPlatformResourceDataGuid);
++  if ((Hob == NULL) || (GET_GUID_HOB_DATA_SIZE (Hob) != sizeof (*Info))) {
++    return FALSE;
++  }
++
++  Info = GET_GUID_HOB_DATA (Hob);
++  if ((Info->BootType != TegrablBootColdBoot) || (Info->BoardInfo == NULL) ||
++      (CompareMem (Info->BoardInfo->CvmProductId, AGX_CVM, sizeof (AGX_CVM) - 1) != 0))
++  {
++    return FALSE;
++  }
++
++  if ((EfiGetSystemConfigurationTable (&gEfiRtPropertiesTableGuid, (VOID **)&Rt) != EFI_SUCCESS) ||
++      (Rt->Length < sizeof (*Rt)) || ((Rt->RuntimeServicesSupported & EFI_RT_SUPPORTED_SET_VARIABLE) != 0))
++  {
++    return FALSE;
++  }
++
++  Size = sizeof (Spec);
++  return (gRT->GetVariable (L"TegraPlatformCompatSpec", &gNVIDIAPublicVariableGuid, NULL, &Size, Spec) == EFI_SUCCESS) &&
++         (Size == sizeof (AGX_COMPAT) - 1) && (CompareMem (Spec, AGX_COMPAT, Size) == 0);
++}
++
++// R35.7 MB1_BCT contains absolute offsets. Match the qualified 26 GiB APP
++// layout checked by xavier-platform.py, not just the shared T194 ESRT GUID.
++STATIC
++BOOLEAN
++IsAgxLayout (
++  IN EFI_HANDLE  Esp
++  )
++{
++  STATIC CONST struct {
++    CHAR16    *Name;
++    EFI_LBA   Start;
++    UINTN     Sectors;
++  } Layout[] = {
++    { L"mts-mce",      54525992, 320  },
++    { L"mts-mce_b",    58990592, 320  },
++    { L"mts-proper",   54526312, 8192 },
++    { L"mts-proper_b", 58990912, 8192 },
++    { L"xusb-fw",      54554088, 320  },
++    { L"xusb-fw_b",    59018688, 320  },
++    { L"sc7",          54564648, 256  },
++    { L"sc7_b",        59029248, 256  }
++  };
++  EFI_PARTITION_INFO_PROTOCOL  *Part;
++  EFI_HANDLE                   *Handles;
++  EFI_DEVICE_PATH_PROTOCOL     *Path;
++  EFI_DEVICE_PATH_PROTOCOL     *Parent;
++  UINTN                        ParentSize;
++  UINTN                        Count;
++  UINTN                        Match;
++  UINTN                        Child;
++  UINTN                        Index;
++
++  Parent = DevicePathFromHandle (Esp);
++  Path   = Parent;
++  while (!IsDevicePathEnd (Path) && (DevicePathType (Path) != MEDIA_DEVICE_PATH)) {
++    Path = NextDevicePathNode (Path);
++  }
++
++  ParentSize = (UINT8 *)Path - (UINT8 *)Parent;
++  if (IsDevicePathEnd (Path) || (DevicePathSubType (Path) != MEDIA_HARDDRIVE_DP) ||
++      (gBS->LocateHandleBuffer (ByProtocol, &gEfiPartitionInfoProtocolGuid, NULL, &Count, &Handles) != EFI_SUCCESS))
++  {
++    return FALSE;
++  }
++
++  Match = 0;
++  for (Child = 0; Child < Count; Child++) {
++    Path = DevicePathFromHandle (Handles[Child]);
++    if ((Path == NULL) || (GetDevicePathSize (Path) != GetDevicePathSize (Parent)) ||
++        (CompareMem (Path, Parent, ParentSize) != 0) ||
++        (gBS->HandleProtocol (Handles[Child], &gEfiPartitionInfoProtocolGuid, (VOID **)&Part) != EFI_SUCCESS) ||
++        (Part->Type != PARTITION_TYPE_GPT))
++    {
++      continue;
++    }
++
++    for (Index = 0; Index < ARRAY_SIZE (Layout); Index++) {
++      if ((Part->Info.Gpt.StartingLBA == Layout[Index].Start) &&
++          (Part->Info.Gpt.EndingLBA == Layout[Index].Start + Layout[Index].Sectors - 1) &&
++          (StrnCmp (Part->Info.Gpt.PartitionName, Layout[Index].Name, ARRAY_SIZE (Part->Info.Gpt.PartitionName)) == 0))
++      {
++        Match |= LShiftU64 (1, Index);
++      }
++    }
++  }
++
++  FreePool (Handles);
++  return Match == LShiftU64 (1, ARRAY_SIZE (Layout)) - 1;
++}
++
++// Only the system FMP image produced by our packager: no executable
++// drivers, nested capsules, other payloads or deferred resets.
++STATIC
++BOOLEAN
++IsSystemCapsule (
++  IN EFI_CAPSULE_HEADER  *Header,
++  IN UINTN               Size,
++  IN EFI_GUID            *Target
++  )
++{
++  EFI_FIRMWARE_MANAGEMENT_CAPSULE_HEADER        *Fmp;
++  EFI_FIRMWARE_MANAGEMENT_CAPSULE_IMAGE_HEADER  *Image;
++
++  if ((Size < sizeof (*Header)) || (Header->CapsuleImageSize != Size) ||
++      (Header->HeaderSize < sizeof (*Header)) || (Header->HeaderSize >= Size) ||
++      (Header->Flags != 0) || !CompareGuid (&Header->CapsuleGuid, &gEfiFmpCapsuleGuid) ||
++      (SupportCapsuleImage (Header) != EFI_SUCCESS))
++  {
++    return FALSE;
++  }
++
++  // CapsuleLib validated the complete FMP offset table and image bounds.
++  Fmp = (VOID *)((UINT8 *)Header + Header->HeaderSize);
++  if ((Fmp->EmbeddedDriverCount != 0) || (Fmp->PayloadItemCount != 1)) {
++    return FALSE;
++  }
++
++  Image = (VOID *)((UINT8 *)Fmp + ReadUnaligned64 ((UINT64 *)(Fmp + 1)));
++  return CompareGuid (&Image->UpdateImageTypeId, Target);
++}
++
++// Delete closes the handle even on EFI_WARN_DELETE_FAILURE. Require exact
++// success, a media flush and a negative lookup before allowing a reset.
++STATIC
++BOOLEAN
++ConsumeFile (
++  IN EFI_FILE_PROTOCOL      *Root,
++  IN EFI_FILE_PROTOCOL      *File,
++  IN EFI_BLOCK_IO_PROTOCOL  *Block,
++  IN CHAR16                 *Name
++  )
++{
++  EFI_STATUS  Status;
++
++  if ((File->Delete (File) != EFI_SUCCESS) ||
++      (Block->FlushBlocks (Block) != EFI_SUCCESS))
++  {
++    return FALSE;
++  }
++
++  Status = Root->Open (Root, &File, Name, EFI_FILE_MODE_READ, 0);
++  if (Status == EFI_SUCCESS) {
++    File->Close (File);
++  }
++
++  return Status == EFI_NOT_FOUND;
++}
++
++STATIC
++BOOLEAN
++TryUpdate (
++  IN EFI_HANDLE             Esp,
++  IN EFI_FILE_PROTOCOL      *Root,
++  IN EFI_BLOCK_IO_PROTOCOL  *Block
++  )
++{
++  EFI_GUID            *Target;
++  CHAR16              Name[96];
++  EFI_FILE_PROTOCOL   *File;
++  EFI_CAPSULE_HEADER  *Header;
++  EFI_STATUS          Status;
++  UINT64              Length;
++  UINTN               Size;
++  BOOLEAN             Applied;
++
++  Target = PcdGetPtr (PcdSystemFmpCapsuleImageTypeIdGuid);
++  UnicodeSPrint (Name, sizeof (Name), L"\\EFI\\UpdateCapsule\\fwupd-%g.cap", Target);
++  Status = Root->Open (Root, &File, Name, EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0);
++  if (Status != EFI_SUCCESS) {
++    if (Status != EFI_NOT_FOUND) {
++      DEBUG ((DEBUG_ERROR, "%a: opening %s: %r\n", __FUNCTION__, Name, Status));
++    }
++
++    return FALSE;
++  }
++
++  Applied = FALSE;
++  Header  = NULL;
++  if (!IsAgxLayout (Esp) || (FileHandleGetSize (File, &Length) != EFI_SUCCESS) ||
++      (Length < sizeof (*Header)) || (Length > PcdGet32 (PcdMaxSizeNonPopulateCapsule)))
++  {
++    DEBUG ((DEBUG_ERROR, "%a: unsupported layout or capsule size\n", __FUNCTION__));
++    goto Exit;
++  }
++
++  Size   = (UINTN)Length;
++  Header = AllocatePool (Size);
++  if ((Header == NULL) || (File->Read (File, &Size, Header) != EFI_SUCCESS) ||
++      (Size != Length) || !IsSystemCapsule (Header, Size, Target))
++  {
++    DEBUG ((DEBUG_ERROR, "%a: unreadable or invalid system capsule\n", __FUNCTION__));
++    goto Exit;
++  }
++
++  if (!ConsumeFile (Root, File, Block, Name)) {
++    DEBUG ((DEBUG_ERROR, "%a: could not confirm capsule removal; skipping update\n", __FUNCTION__));
++    File = NULL;
++    goto Exit;
++  }
++
++  File   = NULL;
++  Status = ValidateActiveBootChain ();
++  if (Status == EFI_SUCCESS) {
++    Status = gRT->UpdateCapsule (&Header, 1, 0);
++  }
++
++  Applied = Status == EFI_SUCCESS;
++  if (!Applied) {
++    DEBUG ((DEBUG_ERROR, "%a: automatic system capsule failed: %r\n", __FUNCTION__, Status));
++  }
++
++Exit:
++  if (File != NULL) {
++    File->Close (File);
++  }
++
++  if (Header != NULL) {
++    FreePool (Header);
++  }
++
++  return Applied;
++}
++
++BOOLEAN
++TryXavierEmmcCapsule (
++  VOID
++  )
++{
++  EFI_HANDLE                       Esp;
++  UINTN                            Size;
++  EFI_DEVICE_PATH_PROTOCOL         *Node;
++  EFI_BLOCK_IO_PROTOCOL            *Block;
++  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs;
++  EFI_FILE_PROTOCOL                *Root;
++  BOOLEAN                          Applied;
++
++  if (!PcdGetBool (PcdCapsuleOnDiskSupport) || !IsReadOnlyAgx ()) {
++    return FALSE;
++  }
++
++  // Like DefaultVariableDxe, require a unique ESP. Never connect additional
++  // devices or search removable media for an unsolicited update.
++  Size = sizeof (Esp);
++  if (gBS->LocateHandle (ByProtocol, &gEfiPartTypeSystemPartGuid, NULL, &Size, &Esp) != EFI_SUCCESS) {
++    return FALSE;
++  }
++
++  Node = DevicePathFromHandle (Esp);
++  while ((Node != NULL) && !IsDevicePathEnd (Node)) {
++    if ((DevicePathType (Node) == MESSAGING_DEVICE_PATH) && (DevicePathSubType (Node) == MSG_EMMC_DP)) {
++      break;
++    }
++
++    Node = NextDevicePathNode (Node);
++  }
++
++  if ((Node == NULL) || IsDevicePathEnd (Node) ||
++      (gBS->HandleProtocol (Esp, &gEfiBlockIoProtocolGuid, (VOID **)&Block) != EFI_SUCCESS) ||
++      (Block->Media->BlockSize != 512) ||
++      (gBS->HandleProtocol (Esp, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs) != EFI_SUCCESS) ||
++      (Fs->OpenVolume (Fs, &Root) != EFI_SUCCESS))
++  {
++    return FALSE;
++  }
++
++  Applied = TryUpdate (Esp, Root, Block);
++  Root->Close (Root);
++  return Applied;
++}
+-- 
+2.56.0
+

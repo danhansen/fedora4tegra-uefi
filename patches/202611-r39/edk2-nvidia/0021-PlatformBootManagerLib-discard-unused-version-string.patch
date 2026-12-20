@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:11:29 -0500
+Subject: [PATCH] PlatformBootManagerLib: discard unused version string length
+
+
+diff --git a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
+index 404c4eda..2b1a2346 100644
+--- a/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
++++ b/Silicon/NVIDIA/Library/PlatformBootManagerLib/PlatformBm.c
+@@ -1278,7 +1278,6 @@ IsPlatformConfigurationNeeded (
+   UINTN                        DTBSize;
+   VOID                         *AcpiBase;
+   VOID                         *FdtBase;
+-  UINTN                        CharCount;
+   NVIDIA_KERNEL_COMMAND_LINE   AddlCmdLine;
+   UINTN                        AddlCmdLen;
+   NVIDIA_KERNEL_COMMAND_LINE   AddlCmdLineLast;
+@@ -1302,13 +1301,13 @@ IsPlatformConfigurationNeeded (
+   //
+   // Get Current UEFI Version
+   //
+-  CharCount = AsciiSPrint (
+-                CurrentPlatformConfigData.UEFIVersion,
+-                UEFI_VERSION_STRING_SIZE,
+-                "%s %s",
+-                (CHAR16 *)PcdGetPtr (PcdFirmwareVersionString),
+-                (CHAR16 *)PcdGetPtr (PcdFirmwareReleaseDateString)
+-                );
++  AsciiSPrint (
++    CurrentPlatformConfigData.UEFIVersion,
++    UEFI_VERSION_STRING_SIZE,
++    "%s %s",
++    (CHAR16 *)PcdGetPtr (PcdFirmwareVersionString),
++    (CHAR16 *)PcdGetPtr (PcdFirmwareReleaseDateString)
++    );
+ 
+   //
+   // Get OS Hardware Description

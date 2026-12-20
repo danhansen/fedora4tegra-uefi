@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:10:11 -0500
+Subject: [PATCH] DeviceDiscovery: publish complete nodes atomically and free
+ failed allocations
+
+
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+index 061849c8..633e280a 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+@@ -869,6 +869,7 @@ DeviceDiscoveryEnumerateDevices (
+                &DeviceHandle
+                );
+     if (EFI_ERROR (Status)) {
++      FreePool (Device);
+       DEBUG ((DEBUG_ERROR, "%a: Failed to process device node - %r\r\n", __FUNCTION__, Status));
+       if (gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
+         RecordDiscoveryError (Status);
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
+index 03e0d518..ef7612a3 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryLib/DeviceDiscoveryLib.c
+@@ -1698,6 +1698,7 @@ ProcessDeviceTreeNodeWithHandle (
+     if ((Device->Resources->Desc != ACPI_ADDRESS_SPACE_DESCRIPTOR) ||
+         (Device->Resources->ResType != ACPI_ADDRESS_SPACE_TYPE_MEM))
+     {
++      Status = EFI_DEVICE_ERROR;
+       DEBUG ((DEBUG_ERROR, "%a: Invalid node resources.\r\n", __FUNCTION__));
+       goto ErrorExit;
+     } else {
+@@ -1719,10 +1720,14 @@ ProcessDeviceTreeNodeWithHandle (
+ 
+   NodeProtocolCopy = AllocateCopyPool (sizeof (NodeProtocol), (VOID *)&NodeProtocol);
+   if (NULL == NodeProtocolCopy) {
++    Status = EFI_OUT_OF_RESOURCES;
+     DEBUG ((DEBUG_ERROR, "%a: Failed to allocate node protocol.\r\n", __FUNCTION__));
+     goto ErrorExit;
+   }
+ 
++  // The helpers append a dense, NULL-terminated list. Install the node
++  // in one transaction so notifications never observe a partial binding.
++  STATIC_ASSERT (NUMBER_OF_OPTIONAL_PROTOCOLS == 4, "Update optional protocol pairs");
+   DeviceProtocolGuid = &gNVIDIANonDiscoverableDeviceProtocolGuid;
+ 
+   Status = gBS->InstallMultipleProtocolInterfaces (
+@@ -1735,6 +1740,14 @@ ProcessDeviceTreeNodeWithHandle (
+                   NodeProtocolCopy,
+                   &gEfiDevicePathProtocolGuid,
+                   DevicePath,
++                  ProtocolGuidList[0],
++                  InterfaceList[0],
++                  ProtocolGuidList[1],
++                  InterfaceList[1],
++                  ProtocolGuidList[2],
++                  InterfaceList[2],
++                  ProtocolGuidList[3],
++                  InterfaceList[3],
+                   NULL
+                   );
+   if (EFI_ERROR (Status)) {
+@@ -1742,47 +1755,14 @@ ProcessDeviceTreeNodeWithHandle (
+     goto ErrorExit;
+   }
+ 
+-  for (ProtocolIndex = 0; ProtocolIndex < NUMBER_OF_OPTIONAL_PROTOCOLS; ProtocolIndex++) {
+-    if (ProtocolGuidList[ProtocolIndex] == NULL) {
+-      break;
+-    }
+-
+-    Status = gBS->InstallMultipleProtocolInterfaces (
+-                    DeviceHandle,
+-                    ProtocolGuidList[ProtocolIndex],
+-                    InterfaceList[ProtocolIndex],
+-                    NULL
+-                    );
+-    if (EFI_ERROR (Status)) {
+-      DEBUG ((DEBUG_ERROR, "%a: Failed to get install optional protocols: %r.\r\n", __FUNCTION__, Status));
+-      UINTN  ProtocolUninstallIndex = 0;
+-      for (ProtocolUninstallIndex = 0; ProtocolUninstallIndex < ProtocolIndex; ProtocolUninstallIndex++) {
+-        gBS->UninstallMultipleProtocolInterfaces (
+-               *DeviceHandle,
+-               ProtocolGuidList[ProtocolUninstallIndex],
+-               InterfaceList[ProtocolUninstallIndex],
+-               NULL
+-               );
++ErrorExit:
++  if (EFI_ERROR (Status)) {
++    for (ProtocolIndex = 0; ProtocolIndex < NUMBER_OF_OPTIONAL_PROTOCOLS; ProtocolIndex++) {
++      if (InterfaceList[ProtocolIndex] != NULL) {
++        FreePool (InterfaceList[ProtocolIndex]);
+       }
+-
+-      gBS->UninstallMultipleProtocolInterfaces (
+-             *DeviceHandle,
+-             DeviceProtocolGuid,
+-             Device,
+-             Device->Type,
+-             NULL,
+-             &gNVIDIADeviceTreeNodeProtocolGuid,
+-             NodeProtocolCopy,
+-             &gEfiDevicePathProtocolGuid,
+-             DevicePath,
+-             NULL
+-             );
+-      goto ErrorExit;
+     }
+-  }
+ 
+-ErrorExit:
+-  if (EFI_ERROR (Status)) {
+     if (NULL != Device) {
+       if (NULL != Device->Resources) {
+         FreePool (Device->Resources);

@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:24:16 -0500
+Subject: [PATCH] NetworkPkg/DxeNetLib: recognize Xavier security engine RNG
+
+(cherry picked from commit e3cec56dca4bfde1845868dd14626440466a429c)
+
+diff --git a/NetworkPkg/Library/DxeNetLib/DxeNetLib.c b/NetworkPkg/Library/DxeNetLib/DxeNetLib.c
+index 5c7ea0c3..d8e8013c 100644
+--- a/NetworkPkg/Library/DxeNetLib/DxeNetLib.c
++++ b/NetworkPkg/Library/DxeNetLib/DxeNetLib.c
+@@ -144,7 +144,15 @@ GLOBAL_REMOVE_IF_UNREFERENCED VLAN_DEVICE_PATH  mNetVlanDevicePathTemplate = {
+ // If your platform needs to use a specific algorithm for the random number
+ // generator, then you should modify this array.
+ //
++// Xavier's SeRngLib exposes the NVIDIA SE protocol GUID as its algorithm.
++// RNG1 generates fresh noise and creates and zeroizes state per request.
++// It is not the unconditioned EFI_RNG_ALGORITHM_RAW interface.
++static EFI_GUID  mTegraSeRng = {
++  0xbb34a29d, 0x0d3c, 0x43c9, { 0x8c, 0xc7, 0x64, 0x73, 0x80, 0x24, 0xd6, 0x57 }
++};
++
+ static EFI_GUID *CONST  mSecureHashAlgorithms[] = {
++  &mTegraSeRng,
+   &gEfiRngAlgorithmSp80090Ctr256Guid,  // SP800-90A DRBG CTR using AES-256
+   &gEfiRngAlgorithmSp80090Hmac256Guid, // SP800-90A DRBG HMAC using SHA-256
+   &gEfiRngAlgorithmSp80090Hash256Guid, // SP800-90A DRBG Hash using SHA-256

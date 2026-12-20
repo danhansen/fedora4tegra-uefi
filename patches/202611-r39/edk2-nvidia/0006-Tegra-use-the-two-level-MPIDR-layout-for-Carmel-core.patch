@@ -1,0 +1,187 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:04:42 -0500
+Subject: [PATCH] Tegra: use the two-level MPIDR layout for Carmel core
+ topology
+
+Keep the four-level layout as the default. Select the T194 layout at build time for both the MP core HOB and its location conversion APIs.
+
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index 5dc040dd..ccd67371 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -747,6 +747,9 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+ !endif
+ 
+ [PcdsFixedAtBuild.common]
++!ifdef CONFIG_SOC_T194
++  gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported|FALSE
++!endif
+ !ifdef CONFIG_ACPI_THERMAL_ZONE_SINGLE
+   gNVIDIATokenSpaceGuid.PcdUseSinglePassiveThermalZone|TRUE
+ !endif
+diff --git a/Silicon/NVIDIA/Library/MpCoreInfoLib/MpCoreInfoLib.c b/Silicon/NVIDIA/Library/MpCoreInfoLib/MpCoreInfoLib.c
+index 1d695670..d74c8553 100644
+--- a/Silicon/NVIDIA/Library/MpCoreInfoLib/MpCoreInfoLib.c
++++ b/Silicon/NVIDIA/Library/MpCoreInfoLib/MpCoreInfoLib.c
+@@ -8,9 +8,11 @@
+ **/
+ 
+ #include <PiDxe.h>
++#include <Library/ArmLib.h>
+ #include <Library/DebugLib.h>
+ #include <Library/HobLib.h>
+ #include <Library/MpCoreInfoLib.h>
++#include <Library/PcdLib.h>
+ #include <Library/PlatformResourceLib.h>
+ #include <Guid/ArmMpCoreInfo.h>
+ 
+@@ -22,17 +24,6 @@ STATIC CONST TEGRA_PLATFORM_RESOURCE_INFO  *mResourceInfo = NULL;
+ 
+ #define GET_AFFINITY_BASED_MPID(Aff3, Aff2, Aff1, Aff0)         \
+   (((UINT64)(Aff3) << 32) | ((Aff2) << 16) | ((Aff1) << 8) | (Aff0))
+-//
+-// ARM MP Core IDs
+-//
+-#define ARM_CORE_AFF0  0xFF
+-#define ARM_CORE_AFF1  (0xFF << 8)
+-#define ARM_CORE_AFF2  (0xFF << 16)
+-#define ARM_CORE_AFF3  (0xFFULL << 32)
+-#define GET_MPIDR_AFF0(MpId)  ((MpId) & ARM_CORE_AFF0)
+-#define GET_MPIDR_AFF1(MpId)  (((MpId) & ARM_CORE_AFF1) >> 8)
+-#define GET_MPIDR_AFF2(MpId)  (((MpId) & ARM_CORE_AFF2) >> 16)
+-#define GET_MPIDR_AFF3(MpId)  (((MpId) & ARM_CORE_AFF3) >> 32)
+ 
+ // Utility function to reset library globals
+ EFIAPI
+@@ -166,19 +157,19 @@ MpCoreInfoGetProcessorLocation (
+   )
+ {
+   if (Socket != NULL) {
+-    *Socket = GET_MPIDR_AFF3 (ProcessorId);
++    *Socket = FixedPcdGetBool (PcdAffinityMpIdrSupported) ? GET_MPIDR_AFF3 (ProcessorId) : 0;
+   }
+ 
+   if (Cluster != NULL) {
+-    *Cluster = GET_MPIDR_AFF2 (ProcessorId);
++    *Cluster = FixedPcdGetBool (PcdAffinityMpIdrSupported) ? GET_MPIDR_AFF2 (ProcessorId) : GET_MPIDR_AFF1 (ProcessorId);
+   }
+ 
+   if (Core != NULL) {
+-    *Core = GET_MPIDR_AFF1 (ProcessorId);
++    *Core = FixedPcdGetBool (PcdAffinityMpIdrSupported) ? GET_MPIDR_AFF1 (ProcessorId) : GET_MPIDR_AFF0 (ProcessorId);
+   }
+ 
+   if (Thread != NULL) {
+-    *Thread = GET_MPIDR_AFF0 (ProcessorId);
++    *Thread = FixedPcdGetBool (PcdAffinityMpIdrSupported) ? GET_MPIDR_AFF0 (ProcessorId) : 0;
+   }
+ 
+   return EFI_SUCCESS;
+@@ -227,7 +218,15 @@ MpCoreInfoGetProcessorIdFromLocation (
+     return EFI_INVALID_PARAMETER;
+   }
+ 
+-  *ProcessorId = GET_AFFINITY_BASED_MPID (Socket, Cluster, Core, Thread);
++  if (!FixedPcdGetBool (PcdAffinityMpIdrSupported)) {
++    if ((Socket != 0) || (Thread != 0)) {
++      return EFI_INVALID_PARAMETER;
++    }
++
++    *ProcessorId = GET_MPID (Cluster, Core);
++  } else {
++    *ProcessorId = GET_AFFINITY_BASED_MPID (Socket, Cluster, Core, Thread);
++  }
+ 
+   return EFI_SUCCESS;
+ }
+diff --git a/Silicon/NVIDIA/Library/MpCoreInfoLib/MpCoreInfoLib.inf b/Silicon/NVIDIA/Library/MpCoreInfoLib/MpCoreInfoLib.inf
+index e7f28737..c680c7c9 100644
+--- a/Silicon/NVIDIA/Library/MpCoreInfoLib/MpCoreInfoLib.inf
++++ b/Silicon/NVIDIA/Library/MpCoreInfoLib/MpCoreInfoLib.inf
+@@ -26,5 +26,8 @@
+   DebugLib
+   HobLib
+ 
++[FixedPcd]
++  gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported
++
+ [Guids]
+   gArmMpCoreInfoGuid
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/PlatformResourceLib.c b/Silicon/NVIDIA/Library/PlatformResourceLib/PlatformResourceLib.c
+index e11d38ca..0dd0ce0b 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/PlatformResourceLib.c
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/PlatformResourceLib.c
+@@ -293,6 +293,11 @@ GetMpidrFromCoreIndex (
+     SocCoreBitmapInfo->MaxPossibleCoresPerCluster
+     );
+ 
++  if (!FixedPcdGetBool (PcdAffinityMpIdrSupported)) {
++    ASSERT ((Socket == 0) && (ThreadId == 0));
++    return GET_MPID (Cluster, Core);
++  }
++
+   Mpidr = (UINT64)GET_AFFINITY_BASED_MPID (Socket, Cluster, Core, ThreadId);
+ 
+   return Mpidr;
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf b/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf
+index 87bebca6..ccb2f274 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T194PlatformResourceLib.inf
+@@ -40,6 +40,7 @@
+   gNVIDIAPlatformResourceDataGuid
+ 
+ [FixedPcd]
++  gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported
+   gNVIDIATokenSpaceGuid.PcdTegraCombinedUartTxMailbox
+   gNVIDIATokenSpaceGuid.PcdTegraMceAriApertureBaseAddress
+   gNVIDIATokenSpaceGuid.PcdExposeCcplexInterworldShmem
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T23xPlatformResourceLib.inf b/Silicon/NVIDIA/Library/PlatformResourceLib/T23xPlatformResourceLib.inf
+index 79e0053a..5796774b 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T23xPlatformResourceLib.inf
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T23xPlatformResourceLib.inf
+@@ -40,6 +40,7 @@
+   gNVIDIAPlatformResourceDataGuid
+ 
+ [FixedPcd]
++  gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported
+   gNVIDIATokenSpaceGuid.PcdTegraCombinedUartTxMailbox
+   gNVIDIATokenSpaceGuid.PcdTegraMceAriApertureBaseAddress
+   gNVIDIATokenSpaceGuid.PcdExposeCcplexInterworldShmem
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T24xPlatformResourceLib.inf b/Silicon/NVIDIA/Library/PlatformResourceLib/T24xPlatformResourceLib.inf
+index f5bf28c2..63a22993 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T24xPlatformResourceLib.inf
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T24xPlatformResourceLib.inf
+@@ -45,6 +45,7 @@
+   gNVIDIAPlatformResourceDataGuid
+ 
+ [FixedPcd]
++  gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported
+   gNVIDIATokenSpaceGuid.PcdSbsaUartBaseTH500
+   gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel
+   gNVIDIATokenSpaceGuid.PcdCapsulePartitionEnabled
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T26xPlatformResourceLib.inf b/Silicon/NVIDIA/Library/PlatformResourceLib/T26xPlatformResourceLib.inf
+index deeab708..ad681641 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T26xPlatformResourceLib.inf
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T26xPlatformResourceLib.inf
+@@ -39,6 +39,7 @@
+   gNVIDIAPlatformResourceDataGuid
+ 
+ [FixedPcd]
++  gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported
+   gNVIDIATokenSpaceGuid.PcdExposeCcplexInterworldShmem
+   gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel
+   gNVIDIATokenSpaceGuid.PcdCapsulePartitionEnabled
+diff --git a/Silicon/NVIDIA/NVIDIA.dec b/Silicon/NVIDIA/NVIDIA.dec
+index 8fd2d372..eef20893 100644
+--- a/Silicon/NVIDIA/NVIDIA.dec
++++ b/Silicon/NVIDIA/NVIDIA.dec
+@@ -334,6 +334,8 @@
+   gNVIDIAAvbUiProtocolGuid                              = { 0x7a8f2e3d, 0x4c5b, 0x6a9e, { 0x8d, 0x7f, 0x1c, 0x2b, 0x3a, 0x4e, 0x5f, 0x60 } }
+ 
+ [PcdsFixedAtBuild.common]
++  # FALSE for CPUs where Aff0 identifies the core rather than the thread.
++  gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported|TRUE|BOOLEAN|0x00000195
+ #Tegra Combined UART mailboxes
+   gNVIDIATokenSpaceGuid.PcdTegraCombinedUartRxMailbox|0x0|UINT64|0x00000001
+   gNVIDIATokenSpaceGuid.PcdTegraCombinedUartTxMailbox|0x0|UINT64|0x00000002

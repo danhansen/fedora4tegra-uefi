@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:10:56 -0500
+Subject: [PATCH] TegraDeviceTreeOverlayLib: check property lookup and
+ allocation before copying fixups
+
+
+diff --git a/Silicon/NVIDIA/Library/TegraDeviceTreeOverlayLib/TegraDeviceTreeOverlayLibCommon.c b/Silicon/NVIDIA/Library/TegraDeviceTreeOverlayLib/TegraDeviceTreeOverlayLibCommon.c
+index 5c66a3d9..6fcfd08f 100644
+--- a/Silicon/NVIDIA/Library/TegraDeviceTreeOverlayLib/TegraDeviceTreeOverlayLibCommon.c
++++ b/Silicon/NVIDIA/Library/TegraDeviceTreeOverlayLib/TegraDeviceTreeOverlayLibCommon.c
+@@ -596,7 +596,16 @@ FdtCleanFixups (
+   for (PropOffset = FdtFirstPropertyOffset (FdtBuf, FixupsNode); PropOffset >= 0; PropOffset = FdtNextPropertyOffset (FdtBuf, PropOffset)) {
+     UpdateProp = FALSE;
+     Prop       = FdtGetPropertyValueByOffset (FdtBuf, PropOffset, &PropName, &PropLen);
++    if ((Prop == NULL) || (PropLen <= 0)) {
++      Status = EFI_COMPROMISED_DATA;
++      goto ExitFixups;
++    }
++
+     NewProp    = (CONST CHAR8 *)AllocateZeroPool (PropLen);
++    if (NewProp == NULL) {
++      Status = EFI_OUT_OF_RESOURCES;
++      goto ExitFixups;
++    }
+ 
+     PropCount = FdtStringListCount (FdtBuf, FixupsNode, PropName);
+     if (PropCount > 0) {

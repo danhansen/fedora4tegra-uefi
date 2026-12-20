@@ -1,0 +1,54 @@
+From 1f8259aca63235ff134a8404463bd1951095bd5b Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:18:48 -0500
+Subject: [PATCH] Jetson: use the dedicated upstream GICv2 driver for Xavier
+
+
+diff --git a/Platform/NVIDIA/Jetson/Jetson.fdf b/Platform/NVIDIA/Jetson/Jetson.fdf
+index 6cbf49ce59a123acbb1f5a5c7d5e45f2a14d53bd..8e057c19a8e2fd04b81e496df62581068d1858ab 100644
+--- a/Platform/NVIDIA/Jetson/Jetson.fdf
++++ b/Platform/NVIDIA/Jetson/Jetson.fdf
+@@ -42,7 +42,7 @@ FvNameGuid         = 49a79a15-8f69-4be7-a30c-a172f44abce7
+     INF Silicon/NVIDIA/Drivers/TegraPlatformInit/TegraPlatformInitDxe.inf
+     # APRIORI bypasses DEPEX; ArmGicDxe requires the CPU arch protocol.
+     INF ArmPkg/Drivers/CpuDxe/CpuDxe.inf
+-    INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++    INF ArmPkg/Drivers/ArmGicDxe/ArmGicV2Dxe.inf
+     INF MdeModulePkg/Bus/Pci/NonDiscoverablePciDeviceDxe/NonDiscoverablePciDeviceDxe.inf
+     INF MdeModulePkg/Bus/Pci/SdMmcPciHcDxe/SdMmcPciHcDxe.inf
+     INF MdeModulePkg/Bus/Pci/UfsPciHcDxe/UfsPciHcDxe.inf
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index cf04ce1a4c17d6680b6b97f5af11881b9a84ac2b..835d878a3ae795aca05fab54fbfa4828290d6e2e 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -791,7 +791,7 @@ CONFIG_MEMORY_TEST=n
+ 
+   MdeModulePkg/Universal/HiiDatabaseDxe/HiiDatabaseDxe.inf
+ 
+-  ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++  ArmPkg/Drivers/ArmGicDxe/ArmGicV2Dxe.inf
+   ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+   MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
+ 
+diff --git a/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc b/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc
+index fcbcfdd833a62db1ae8893a64d27c389134940aa..bfb9c96b170212360258fbfac81ceae93378fa7f 100644
+--- a/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc
++++ b/Platform/NVIDIA/NVIDIA.fvmain.fdf.inc
+@@ -104,7 +104,7 @@
+   INF Silicon/NVIDIA/Drivers/Logo/LogoDxe.inf
+   INF MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
+ 
+-  INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
++  INF ArmPkg/Drivers/ArmGicDxe/ArmGicV2Dxe.inf
+   INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+   INF MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
+ 
+@@ -194,7 +194,7 @@
+   INF ShellPkg/Application/Shell/Shell.inf
+   INF MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf
+   INF MdeModulePkg/Application/VariableInfo/VariableInfo.inf
+-  INF SecurityPkg/EnrollFromDefaultKeysApp/EnrollFromDefaultKeysApp.inf
++  INF SecurityPkg/EnrollFromDefaultKeysApp/EnrollFromDefaultKeysApp.inf
+ 
+   #
+   # SMBIOS/DMI

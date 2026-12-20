@@ -1,0 +1,148 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:15:25 -0500
+Subject: [PATCH] XhciControllerDxe: abort failed power transitions and release
+ only owned votes
+
+
+diff --git a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
+index 27a8e578..e3f25b50 100644
+--- a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
+@@ -221,6 +221,62 @@ StopController:
+   DeviceDiscoveryHideResources (Private->ControllerHandle);
+ }
+ 
++// Release only the votes held by this binding, in reverse order.
++STATIC
++VOID
++ReleaseXusbPowerGates (
++  IN NVIDIA_POWER_GATE_NODE_PROTOCOL  *Pg,
++  IN UINT32                           First,
++  IN UINT32                           End
++  )
++{
++  EFI_STATUS  Status;
++
++  while (First < End) {
++    End--;
++    Status = Pg->Assert (Pg, Pg->PowerGateId[End]);
++    if (EFI_ERROR (Status)) {
++      DEBUG ((DEBUG_ERROR, "%a: gate %u rollback failed: %r\n", __FUNCTION__, Pg->PowerGateId[End], Status));
++    }
++  }
++}
++
++// Power up, return to reset state, then power up for use. Each pass
++// follows DT order. On failure [First, End) identifies our live votes.
++STATIC
++EFI_STATUS
++CycleXusbPowerGates (
++  IN NVIDIA_POWER_GATE_NODE_PROTOCOL  *Pg
++  )
++{
++  EFI_STATUS  Status;
++  UINT32      First;
++  UINT32      End;
++  UINTN       Pass;
++
++  for (Pass = 0; Pass < 2; Pass++) {
++    for (End = 0; End < Pg->NumberOfPowerGates; End++) {
++      Status = Pg->Deassert (Pg, Pg->PowerGateId[End]);
++      if (EFI_ERROR (Status)) {
++        ReleaseXusbPowerGates (Pg, 0, End);
++        return Status;
++      }
++    }
++
++    if (Pass == 0) {
++      for (First = 0; First < End; First++) {
++        Status = Pg->Assert (Pg, Pg->PowerGateId[First]);
++        if (EFI_ERROR (Status)) {
++          ReleaseXusbPowerGates (Pg, First, End);
++          return Status;
++        }
++      }
++    }
++  }
++
++  return EFI_SUCCESS;
++}
++
+ /**
+   Callback that will be invoked at various phases of the driver initialization
+ 
+@@ -256,8 +312,7 @@ DeviceDiscoveryNotify (
+   XHCICONTROLLER_DXE_PRIVATE       *Private;
+   NON_DISCOVERABLE_DEVICE          *Device;
+   NVIDIA_POWER_GATE_NODE_PROTOCOL  *PgProtocol = NULL;
+-  UINT32                           Index;
+-  UINT32                           PgState;
++  BOOLEAN                          GatesReady = FALSE;
+   EFI_STATUS                       ErrorStatus;
+   BOOLEAN                          Published = FALSE;
+   BOOLEAN                          PadsReady = FALSE;
+@@ -373,34 +428,12 @@ DeviceDiscoveryNotify (
+         goto ErrorExit;
+       }
+ 
+-      // Unpowergate XUSBA/XUSBC partition first in XHCI DT
+-      for (Index = 0; Index < PgProtocol->NumberOfPowerGates; Index++) {
+-        DEBUG ((DEBUG_VERBOSE, "Deassert pg: %d\r\n", PgProtocol->PowerGateId[Index]));
+-        Status = PgProtocol->Deassert (PgProtocol, PgProtocol->PowerGateId[Index]);
+-        if (EFI_ERROR (Status)) {
+-          DEBUG ((DEBUG_ERROR, "Deassert pg not found\r\n"));
+-          goto ErrorExit;
+-        }
+-      }
+-
+-      // Powergate XUSBA/XUSBC partition again to make it in default state
+-      for (Index = 0; Index < PgProtocol->NumberOfPowerGates; Index++) {
+-        DEBUG ((DEBUG_VERBOSE, "Assert pg: %d\r\n", PgProtocol->PowerGateId[Index]));
+-        Status = PgProtocol->Assert (PgProtocol, PgProtocol->PowerGateId[Index]);
+-        if (EFI_ERROR (Status)) {
+-          DEBUG ((DEBUG_ERROR, "Assert pg not found\r\n"));
+-        }
+-      }
+-
+-      // Only unpowergate XUSBA/XUSBC in XHCI DT
+-      for (Index = 0; Index < PgProtocol->NumberOfPowerGates; Index++) {
+-        DEBUG ((DEBUG_VERBOSE, "Deassert pg: %d\r\n", PgProtocol->PowerGateId[Index]));
+-        Status = PgProtocol->Deassert (PgProtocol, PgProtocol->PowerGateId[Index]);
+-        if (EFI_ERROR (Status)) {
+-          DEBUG ((DEBUG_ERROR, "Deassert pg not found\r\n"));
+-        }
++      Status = CycleXusbPowerGates (PgProtocol);
++      if (EFI_ERROR (Status)) {
++        goto ErrorExit;
+       }
+ 
++      GatesReady = TRUE;
+       Status = gBS->LocateProtocol (
+                       &gNVIDIAUsbPadCtlProtocolGuid,
+                       NULL,
+@@ -555,22 +588,8 @@ ErrorExit:
+     Private->mUsbPadCtlProtocol->DeInitHw (Private->mUsbPadCtlProtocol);
+   }
+ 
+-  if (PgProtocol != NULL) {
+-    /* Assert the PG in error case */
+-    for (Index = 0; Index < PgProtocol->NumberOfPowerGates; Index++) {
+-      ErrorStatus = PgProtocol->GetState (PgProtocol, PgProtocol->PowerGateId[Index], &PgState);
+-      if (EFI_ERROR (ErrorStatus)) {
+-        DEBUG ((DEBUG_ERROR, "Xhci pg GetState fail: %d\r\n", PgProtocol->PowerGateId[Index]));
+-      } else {
+-        /* Assert the PG if it is ON */
+-        if (PgState == CmdPgStateOn) {
+-          ErrorStatus = PgProtocol->Assert (PgProtocol, PgProtocol->PowerGateId[Index]);
+-          if (EFI_ERROR (ErrorStatus)) {
+-            DEBUG ((DEBUG_ERROR, "Xhci Assert pg fail: %d\r\n", PgProtocol->PowerGateId[Index]));
+-          }
+-        }
+-      }
+-    }
++  if (GatesReady) {
++    ReleaseXusbPowerGates (PgProtocol, 0, PgProtocol->NumberOfPowerGates);
+   }
+ 
+   if (Published) {

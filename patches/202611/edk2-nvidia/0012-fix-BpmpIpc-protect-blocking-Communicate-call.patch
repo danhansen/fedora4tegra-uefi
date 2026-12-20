@@ -1,0 +1,65 @@
+From 06554d9335b105ae532ebfb9afb7bf7493831da3 Mon Sep 17 00:00:00 2001
+From: Bob Morgan <bobm@nvidia.com>
+Date: Fri, 13 Jun 2025 15:33:28 -0700
+Subject: [PATCH] fix(BpmpIpc): protect blocking Communicate call
+
+Protect BpmpIpc blocking Communicate call from threaded device discovery
+callbacks to avoid possible hang.
+
+Signed-off-by: Bob Morgan <bobm@nvidia.com>
+Reviewed-by: Ashish Singhal <ashishsingha@nvidia.com>
+Tested-by: Jake Garver <jake@nvidia.com>
+Reviewed-by: Jake Garver <jake@nvidia.com>
+(cherry picked from commit b7b5c9b563eddcc0aac1495dbbd6d121e95a7675)
+
+diff --git a/Silicon/NVIDIA/Drivers/BpmpIpc/BpmpIpc.c b/Silicon/NVIDIA/Drivers/BpmpIpc/BpmpIpc.c
+index cc5596b9cbbb9d7544968a060b834e14d732e574..cc59bac7ab6fe392beb64c6472c66f577fbe722c 100644
+--- a/Silicon/NVIDIA/Drivers/BpmpIpc/BpmpIpc.c
++++ b/Silicon/NVIDIA/Drivers/BpmpIpc/BpmpIpc.c
+@@ -1,7 +1,7 @@
+ /** @file
+   BpmpIpc protocol implementation for BPMP IPC driver.
+ 
+-  Copyright (c) 2018-2022, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++  SPDX-FileCopyrightText: Copyright (c) 2018-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ 
+   SPDX-License-Identifier: BSD-2-Clause-Patent
+ 
+@@ -336,6 +336,7 @@ BpmpIpcCommunicate (
+   BOOLEAN                       Blocking = FALSE;
+   EFI_STATUS                    Status;
+   EFI_TPL                       OldTpl;
++  EFI_TPL                       EntryTpl;
+   NVIDIA_BPMP_IPC_PRIVATE_DATA  *PrivateData        = NULL;
+   BPMP_PENDING_TRANSACTION      *PendingTransaction = NULL;
+   BOOLEAN                       NeedQueue           = FALSE;
+@@ -366,7 +367,7 @@ BpmpIpcCommunicate (
+     Token              = &LocalToken;
+     Status             = gBS->CreateEvent (
+                                 0,
+-                                TPL_CALLBACK,
++                                TPL_NOTIFY,
+                                 NULL,
+                                 NULL,
+                                 &Token->Event
+@@ -391,6 +392,11 @@ BpmpIpcCommunicate (
+   PendingTransaction->Blocking       = Blocking;
+   PendingTransaction->MessageError   = MessageError;
+ 
++  if (Blocking) {
++    // prevent threaded device discovery callbacks until this blocking call completes
++    EntryTpl = gBS->RaiseTPL (TPL_NOTIFY);
++  }
++
+   OldTpl    = gBS->RaiseTPL (TPL_NOTIFY);
+   NeedQueue = IsListEmpty (&PrivateData->TransactionList);
+   InsertTailList (&PrivateData->TransactionList, &PendingTransaction->Link);
+@@ -417,6 +423,8 @@ BpmpIpcCommunicate (
+       gBS->Stall (TIMEOUT_STALL_US);
+     }
+ 
++    gBS->RestoreTPL (EntryTpl);
++
+     gBS->CloseEvent (Token->Event);
+     if (EFI_ERROR (Status)) {
+       return Status;

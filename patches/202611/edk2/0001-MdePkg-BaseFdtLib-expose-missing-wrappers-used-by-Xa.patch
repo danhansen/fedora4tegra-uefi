@@ -1,0 +1,318 @@
+From e8250ac53857ebaa1db1e7d882e8efe4c26480f8 Mon Sep 17 00:00:00 2001
+From: Jake Garver <jake@nvidia.com>
+Date: Sun, 13 Dec 2026 17:37:06 -0500
+Subject: [PATCH] MdePkg/BaseFdtLib: expose missing wrappers used by Xavier
+
+Partial backport of NVIDIA b18b6dc32953dc8a6549797361d0cc14a89eee89. Retain existing upstream list helpers and limit new interfaces to those used by R35.
+
+diff --git a/MdePkg/Include/Library/FdtLib.h b/MdePkg/Include/Library/FdtLib.h
+index 7347d84ff8b0a8fb473fee36f20ffd68a5197aa2..278b7287459ef97c975c23413449a0135b18e971 100644
+--- a/MdePkg/Include/Library/FdtLib.h
++++ b/MdePkg/Include/Library/FdtLib.h
+@@ -1057,3 +1057,139 @@ CONST CHAR8 *
+ FdtStrerror (
+   IN INT32  ErrVal
+   );
++
++/**
++  Retrieves a property value and name by property offset.
++
++  @param[in]  Fdt       The pointer to FDT blob.
++  @param[in]  Offset    The offset to the property.
++  @param[out] Name      Pointer to retrieve the property name (optional, can be NULL).
++  @param[out] Length    Pointer to retrieve the property length.
++
++  @return Pointer to the property value, or NULL on error.
++
++**/
++CONST VOID *
++EFIAPI
++FdtGetPropertyValueByOffset (
++  IN CONST VOID    *Fdt,
++  IN INT32         Offset,
++  OUT CONST CHAR8  **Name     OPTIONAL,
++  OUT INT32        *Length
++  );
++
++/**
++  Check if a node is compatible with a given string.
++
++  @param[in] Fdt            The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node to check.
++  @param[in] Compatible     Compatible string to match.
++
++  @return 0 if compatible, 1 if not compatible, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtNodeCheckCompatible (
++  IN CONST VOID   *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Compatible
++  );
++
++/**
++  Turn a node and its subnodes into nop tags.
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node to nop.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtNopNode (
++  IN OUT VOID  *Fdt,
++  IN INT32     NodeOffset
++  );
++
++/**
++  Set the name of a node.
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node to rename.
++  @param[in] Name           New name for the node.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtSetName (
++  IN OUT VOID     *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Name
++  );
++
++/**
++  Set property value in-place (without moving other data).
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node containing the property.
++  @param[in] Name           Name of the property.
++  @param[in] Value          New value data.
++  @param[in] Length         Length of new value.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtSetPropInplace (
++  IN OUT VOID     *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Name,
++  IN CONST VOID   *Value,
++  IN INT32        Length
++  );
++
++/**
++  Get a string from a stringlist property by index.
++
++  @param[in] Fdt            The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node containing the property.
++  @param[in] Property       Name of the string list property.
++  @param[in] Index          Index of string to retrieve.
++  @param[out] Length        Length of the retrieved string (optional).
++
++  @return Pointer to the string, or NULL on error.
++
++**/
++CONST CHAR8 *
++EFIAPI
++FdtStringListGet (
++  IN CONST VOID   *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Property,
++  IN INT32        Index,
++  OUT INT32       *Length    OPTIONAL
++  );
++
++/**
++  Set a 32-bit integer property (converts to big-endian).
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node to add property to.
++  @param[in] Name           Name of the property.
++  @param[in] Value          32-bit value to set.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtSetPropU32 (
++  IN OUT VOID     *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Name,
++  IN UINT32       Value
++  );
+diff --git a/MdePkg/Library/BaseFdtLib/FdtLib.c b/MdePkg/Library/BaseFdtLib/FdtLib.c
+index fd9c3bcfe0272c94650cab61fb79b54dfa70fe98..22e7f87002cb94bf9715293475e51dc95065d866 100644
+--- a/MdePkg/Library/BaseFdtLib/FdtLib.c
++++ b/MdePkg/Library/BaseFdtLib/FdtLib.c
+@@ -1014,3 +1014,162 @@ FdtStrerror (
+ {
+   return fdt_strerror (ErrVal);
+ }
++
++/**
++  Retrieves a property value and name by property offset.
++
++  @param[in]  Fdt       The pointer to FDT blob.
++  @param[in]  Offset    The offset to the property.
++  @param[out] Name      Pointer to retrieve the property name (optional, can be NULL).
++  @param[out] Length    Pointer to retrieve the property length.
++
++  @return Pointer to the property value, or NULL on error.
++
++**/
++CONST VOID *
++EFIAPI
++FdtGetPropertyValueByOffset (
++  IN CONST VOID    *Fdt,
++  IN INT32         Offset,
++  OUT CONST CHAR8  **Name     OPTIONAL,
++  OUT INT32        *Length
++  )
++{
++  return fdt_getprop_by_offset (Fdt, Offset, Name, Length);
++}
++
++/**
++  Check if a node is compatible with a given string.
++
++  @param[in] Fdt            The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node to check.
++  @param[in] Compatible     Compatible string to match.
++
++  @return 0 if compatible, 1 if not compatible, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtNodeCheckCompatible (
++  IN CONST VOID   *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Compatible
++  )
++{
++  return fdt_node_check_compatible (Fdt, NodeOffset, Compatible);
++}
++
++/**
++  Turn a node and its subnodes into nop tags.
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node to nop.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtNopNode (
++  IN OUT VOID  *Fdt,
++  IN INT32     NodeOffset
++  )
++{
++  return fdt_nop_node (Fdt, NodeOffset);
++}
++
++/**
++  Set the name of a node.
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node to rename.
++  @param[in] Name           New name for the node.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtSetName (
++  IN OUT VOID     *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Name
++  )
++{
++  return fdt_set_name (Fdt, NodeOffset, Name);
++}
++
++/**
++  Set property value in-place (without moving other data).
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node containing the property.
++  @param[in] Name           Name of the property.
++  @param[in] Value          New value data.
++  @param[in] Length         Length of new value.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtSetPropInplace (
++  IN OUT VOID     *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Name,
++  IN CONST VOID   *Value,
++  IN INT32        Length
++  )
++{
++  return fdt_setprop_inplace (Fdt, NodeOffset, Name, Value, Length);
++}
++
++/**
++  Set a 32-bit integer property (converts to big-endian).
++
++  @param[in,out] Fdt        The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node to add property to.
++  @param[in] Name           Name of the property.
++  @param[in] Value          32-bit value to set.
++
++  @return 0 on success, negative on error.
++
++**/
++INT32
++EFIAPI
++FdtSetPropU32 (
++  IN OUT VOID     *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Name,
++  IN UINT32       Value
++  )
++{
++  UINT32  Tmp = CpuToFdt32 (Value);
++
++  return FdtSetProp (Fdt, NodeOffset, Name, &Tmp, sizeof (Tmp));
++}
++
++/**
++  Get a string from a stringlist property by index.
++
++  @param[in] Fdt            The pointer to FDT blob.
++  @param[in] NodeOffset     Offset of node containing the property.
++  @param[in] Property       Name of the string list property.
++  @param[in] Index          Index of string to retrieve.
++  @param[out] Length        Length of the retrieved string (optional).
++
++  @return Pointer to the string, or NULL on error.
++
++**/
++CONST CHAR8 *
++EFIAPI
++FdtStringListGet (
++  IN CONST VOID   *Fdt,
++  IN INT32        NodeOffset,
++  IN CONST CHAR8  *Property,
++  IN INT32        Index,
++  OUT INT32       *Length    OPTIONAL
++  )
++{
++  return fdt_stringlist_get (Fdt, NodeOffset, Property, Index, Length);
++}

@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:24:11 -0500
+Subject: [PATCH] XusbControllerDxe: validate resource HOB without unused
+ pointer
+
+
+diff --git a/Silicon/NVIDIA/Drivers/XusbControllerDxe/XusbControllerDxe.c b/Silicon/NVIDIA/Drivers/XusbControllerDxe/XusbControllerDxe.c
+index 91229132..f8ccbd3c 100644
+--- a/Silicon/NVIDIA/Drivers/XusbControllerDxe/XusbControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/XusbControllerDxe/XusbControllerDxe.c
+@@ -170,7 +170,6 @@ OnExitBootServices (
+   UINT32                           PgState;
+   VOID                             *AcpiBase;
+   VOID                             *Hob;
+-  TEGRA_PLATFORM_RESOURCE_INFO     *PlatformResourceInfo;
+ 
+   Private = (XUDC_CONTROLLER_PRIVATE_DATA *)Context;
+ 
+@@ -200,11 +199,9 @@ OnExitBootServices (
+   }
+ 
+   Hob = GetFirstGuidHob (&gNVIDIAPlatformResourceDataGuid);
+-  if ((Hob != NULL) &&
+-      (GET_GUID_HOB_DATA_SIZE (Hob) == sizeof (TEGRA_PLATFORM_RESOURCE_INFO)))
++  if ((Hob == NULL) ||
++      (GET_GUID_HOB_DATA_SIZE (Hob) != sizeof (TEGRA_PLATFORM_RESOURCE_INFO)))
+   {
+-    PlatformResourceInfo = (TEGRA_PLATFORM_RESOURCE_INFO *)GET_GUID_HOB_DATA (Hob);
+-  } else {
+     DEBUG ((DEBUG_ERROR, "Failed to get PlatformResourceInfo\n"));
+     return;
+   }

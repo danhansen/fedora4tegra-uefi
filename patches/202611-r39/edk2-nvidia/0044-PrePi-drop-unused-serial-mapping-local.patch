@@ -1,0 +1,20 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:19:16 -0500
+Subject: [PATCH] PrePi: drop unused serial mapping local
+
+
+diff --git a/Silicon/NVIDIA/PrePi/PrePi.c b/Silicon/NVIDIA/PrePi/PrePi.c
+index 13107668..13f0fec8 100644
+--- a/Silicon/NVIDIA/PrePi/PrePi.c
++++ b/Silicon/NVIDIA/PrePi/PrePi.c
+@@ -676,9 +676,6 @@ CEntryPoint (
+   UINT64                        DtbNext;
+   TEGRA_PLATFORM_RESOURCE_INFO  *PlatformResourceInfo;
+   ARM_MEMORY_REGION_DESCRIPTOR  InitialMemory[2];
+-  SERIAL_MAPPING                *Mapping;
+-
+-  Mapping = NULL;
+ 
+   if (PerformanceMeasurementEnabled ()) {
+     // We cannot call yet the PerformanceLib because the HOB List has not been initialized

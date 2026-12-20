@@ -1,0 +1,30 @@
+From 30a60beb9ca75fdc6c151888c5bccd9a6bdce1da Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 20:16:02 -0500
+Subject: [PATCH] TegraPlatformBootManager: bound the NVIDIA optional-data name
+ scan
+
+A bare BDS GUID is not a UTF-16 name followed by a GUID. Reject short payloads and stop looking for a terminator before the trailing GUID, including for unrelated OS entries.
+
+diff --git a/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c b/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c
+index dc3138f9cb0238cbf0e1a6f0ad81a908c7d1cab5..ebbe7a39982b74a20586f38aae5aa639a8f21ab0 100644
+--- a/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c
++++ b/Silicon/NVIDIA/Drivers/TegraPlatformBootManager/TegraPlatformBootManagerDxe.c
+@@ -742,12 +742,15 @@ IsTegraBootOption (
+   UINTN  Length;
+ 
+   if ((BootOption->OptionalData == NULL) ||
+-      (BootOption->OptionalDataSize == 0))
++      (BootOption->OptionalDataSize < sizeof (CHAR16) + sizeof (EFI_GUID)))
+   {
+     return FALSE;
+   }
+ 
+-  Length = StrLen ((CONST CHAR16 *)BootOption->OptionalData);
++  Length = StrnLenS (
++             (CONST CHAR16 *)BootOption->OptionalData,
++             (BootOption->OptionalDataSize - sizeof (EFI_GUID)) / sizeof (CHAR16)
++             );
+ 
+   if ((BootOption->OptionalDataSize == ((Length + 1) * sizeof (CHAR16)) + sizeof (EFI_GUID)) &&
+       CompareGuid (

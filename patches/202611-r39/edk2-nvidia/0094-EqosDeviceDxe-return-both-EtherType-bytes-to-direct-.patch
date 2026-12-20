@@ -1,0 +1,20 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:17:52 -0500
+Subject: [PATCH] EqosDeviceDxe: return both EtherType bytes to direct SNP
+ clients
+
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
+index 280bca08..de0dba2c 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/DwEqosSnpDxe.c
+@@ -1384,7 +1384,7 @@ SnpReceive (
+ 
+   // Get the protocol
+   if (Protocol != NULL) {
+-    *Protocol = NTOHS (u_char_data[12] | (u_char_data[13] >> 8) | (u_char_data[14] >> 16) | (u_char_data[15] >> 24));
++    *Protocol = ((UINT16)u_char_data[12] << 8) | u_char_data[13];
+   }
+ 
+   Status = EFI_SUCCESS;

@@ -1,0 +1,67 @@
+From 936415043c264d02c9a43a8074b6b20a5c4bbbb8 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 21:35:30 -0500
+Subject: [PATCH] DeviceDiscoveryDriverLib: serialize last-thread completion
+ with enumeration
+
+Block timer callbacks while handing off completion to the last outstanding context. Keep the image resident even when the final device was skipped.
+
+diff --git a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+index 8b9917bf4fbc01262f17e4b229115f08e8fc4eab..9040352a730a7cbfc6e37d23c119d5e09754e7ba 100644
+--- a/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
++++ b/Silicon/NVIDIA/Library/DeviceDiscoveryDriverLib/DeviceDiscoveryDriverLib.c
+@@ -948,6 +948,7 @@ DeviceDiscoveryEnumerateDevices (
+   NVIDIA_DT_NODE_INFO      *DtNodeInfo;
+   UINT32                   DeviceCount;
+   UINT32                   Index;
++  EFI_TPL                  OldTpl;
+ 
+   DeviceCount = 0;
+   DtNodeInfo  = NULL;
+@@ -991,6 +992,11 @@ DeviceDiscoveryEnumerateDevices (
+     Device       = (NON_DISCOVERABLE_DEVICE *)AllocatePool (sizeof (NON_DISCOVERABLE_DEVICE));
+     if (Device == NULL) {
+       DEBUG ((EFI_D_ERROR, "%a: Failed to allocate device protocol.\r\n", __FUNCTION__));
++      if (gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
++        // Drain already launched probes through the normal completion path.
++        break;
++      }
++
+       return EFI_DEVICE_ERROR;
+     }
+ 
+@@ -1020,17 +1026,25 @@ DeviceDiscoveryEnumerateDevices (
+     DtNodeInfo = NULL;
+   }
+ 
+-  EnumerationCompleted = TRUE;
+-  if (!gDeviceDiscoverDriverConfig.ThreadedDeviceStart || (SubThreadsRunning == 0)) {
+-    Status = DeviceDiscoveryNotify (
+-               DeviceDiscoveryEnumerationCompleted,
+-               mImageHandle,
+-               NULL,
+-               NULL
+-               );
++  if (gDeviceDiscoverDriverConfig.ThreadedDeviceStart) {
++    // Transfer completion to the last outstanding callback exactly once.
++    // A failed final probe must not unload an image with pending contexts.
++    OldTpl               = gBS->RaiseTPL (TPL_CALLBACK);
++    EnumerationCompleted = TRUE;
++    if (SubThreadsRunning != 0) {
++      gBS->RestoreTPL (OldTpl);
++      return EFI_SUCCESS;
++    }
++
++    gBS->RestoreTPL (OldTpl);
+   }
+ 
+-  return Status;
++  return DeviceDiscoveryNotify (
++           DeviceDiscoveryEnumerationCompleted,
++           mImageHandle,
++           NULL,
++           NULL
++           );
+ }
+ 
+ /**

@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:20:39 -0500
+Subject: [PATCH] T194: source EFI RNG and TLS entropy from the Security Engine
+ as on R35
+
+
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index d4679af3..5c2419a9 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -2142,7 +2142,14 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+   }
+ !endif
+ !ifdef CONFIG_NETWORKING_HTTP
++!ifdef CONFIG_SOC_T194
++  NetworkPkg/TlsDxe/TlsDxe.inf {
++    <LibraryClasses>
++      RngLib|Silicon/NVIDIA/Library/SeRngLib/SeRngLib.inf
++  }
++!else
+   NetworkPkg/TlsDxe/TlsDxe.inf
++!endif
+   NetworkPkg/TlsAuthConfigDxe/TlsAuthConfigDxe.inf
+   NetworkPkg/HttpDxe/HttpDxe.inf
+   NetworkPkg/HttpUtilitiesDxe/HttpUtilitiesDxe.inf
+@@ -2599,7 +2606,14 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+   #
+   # Security drivers
+   #
++!ifdef CONFIG_SOC_T194
++  SecurityPkg/RandomNumberGenerator/RngDxe/RngDxe.inf {
++    <LibraryClasses>
++      RngLib|Silicon/NVIDIA/Library/SeRngLib/SeRngLib.inf
++  }
++!else
+   SecurityPkg/RandomNumberGenerator/RngDxe/RngDxe.inf
++!endif
+ !ifdef CONFIG_SECURITY_UEFI_SECURE_BOOT
+   SecurityPkg/Hash2DxeCrypto/Hash2DxeCrypto.inf
+   SecurityPkg/Pkcs7Verify/Pkcs7VerifyDxe/Pkcs7VerifyDxe.inf
+diff --git a/Silicon/NVIDIA/Library/SeRngLib/SeRng.c b/Silicon/NVIDIA/Library/SeRngLib/SeRng.c
+index 60829649..e84a5821 100644
+--- a/Silicon/NVIDIA/Library/SeRngLib/SeRng.c
++++ b/Silicon/NVIDIA/Library/SeRngLib/SeRng.c
+@@ -12,6 +12,7 @@
+ #include <Library/BaseLib.h>
+ #include <Library/BaseMemoryLib.h>
+ #include <Library/DebugLib.h>
++#include <Library/RngLib.h>
+ #include <Protocol/SeRngProtocol.h>
+ #include <Library/UefiBootServicesTableLib.h>
+ 
+@@ -41,6 +42,25 @@ SeRngLibConstructor (
+   return Status;
+ }
+ 
++/** Identify NVIDIA SE output without claiming raw entropy or an Arm TRNG. **/
++EFI_STATUS
++EFIAPI
++GetRngGuid (
++  GUID  *RngGuid
++  )
++{
++  if (RngGuid == NULL) {
++    return EFI_INVALID_PARAMETER;
++  }
++
++  if (mRngProtocol == NULL) {
++    return EFI_UNSUPPORTED;
++  }
++
++  CopyGuid (RngGuid, &gNVIDIASeRngProtocolGuid);
++  return EFI_SUCCESS;
++}
++
+ /**
+   Generates a 16-bit random number.
+ 

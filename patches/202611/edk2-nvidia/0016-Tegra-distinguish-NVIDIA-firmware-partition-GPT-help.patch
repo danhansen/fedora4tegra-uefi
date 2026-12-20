@@ -1,0 +1,239 @@
+From 65ac3ba4b5e2996ac2c8fae9656e80004f83b0ce Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 17:48:02 -0500
+Subject: [PATCH] Tegra: distinguish NVIDIA firmware partition GPT helpers from
+ upstream GptLib
+
+
+diff --git a/Platform/NVIDIA/StandaloneMm.common.dsc.inc b/Platform/NVIDIA/StandaloneMm.common.dsc.inc
+index 5737ced10b6c2d9fe146ef7e03f77d9bb6ad7f57..e6afae1ac09115f60c4b79319b5f354e685965c7 100644
+--- a/Platform/NVIDIA/StandaloneMm.common.dsc.inc
++++ b/Platform/NVIDIA/StandaloneMm.common.dsc.inc
+@@ -51,7 +51,7 @@
+   StandaloneMmOpteeLib|Silicon/NVIDIA/Library/StandaloneMmOpteeLib/StandaloneMmOpteeLib.inf
+   FwPartitionDeviceLib|Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.inf
+   BootChainInfoLib|Silicon/NVIDIA/Library/BootChainInfoLib/BootChainInfoLib.inf
+-  GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++  NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+ 
+   # Use the NULL Serial/Debug Lib as this changes based on platforms.
+   SerialPortLib|MdePkg/Library/BaseSerialPortLibNull/BaseSerialPortLibNull.inf
+diff --git a/Platform/NVIDIA/StandaloneMmOptee/StandaloneMmOptee.dsc.inc b/Platform/NVIDIA/StandaloneMmOptee/StandaloneMmOptee.dsc.inc
+index 7f7b3618a8664b1aec3f53f8499a3afa38c66b62..751ad702ffa842b54d41624bbc5b18aefad7769e 100644
+--- a/Platform/NVIDIA/StandaloneMmOptee/StandaloneMmOptee.dsc.inc
++++ b/Platform/NVIDIA/StandaloneMmOptee/StandaloneMmOptee.dsc.inc
+@@ -92,7 +92,7 @@
+   #
+   Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf {
+     <LibraryClasses>
+-      GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++      NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+   }
+ 
+   #
+@@ -105,7 +105,7 @@
+   #
+   MdeModulePkg/Universal/FaultTolerantWriteDxe/FaultTolerantWriteStandaloneMm.inf {
+     <LibraryClasses>
+-      GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++      NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+       NULL|Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
+       NULL|Silicon/NVIDIA/Drivers/OpteeNvRpmb/FixupPcdRpmb.inf
+   }
+@@ -119,7 +119,7 @@
+       VarCheckLib|MdeModulePkg/Library/VarCheckLib/VarCheckLib.inf
+       NULL|MdeModulePkg/Library/VarCheckUefiLib/VarCheckUefiLib.inf
+       NULL|MdeModulePkg/Library/VarCheckPolicyLib/VarCheckPolicyLibStandaloneMm.inf
+-      GptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
++      NvidiaGptLib|Silicon/NVIDIA/Library/GptLib/GptLib.inf
+       NULL|Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
+       NULL|Silicon/NVIDIA/Drivers/OpteeNvRpmb/FixupPcdRpmb.inf
+   }
+diff --git a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashDxe.inf b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashDxe.inf
+index 4dd5f4ae67380fd7a5268dcd05a2aead017c4216..a6270532875d934723686122948013bd997b3e0a 100644
+--- a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashDxe.inf
++++ b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashDxe.inf
+@@ -34,7 +34,7 @@
+   UefiDriverEntryPoint
+   UefiBootServicesTableLib
+   UefiRuntimeLib
+-  GptLib
++  NvidiaGptLib
+   BootChainInfoLib
+ 
+ [Protocols]
+diff --git a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf
+index d69495c63aa6ebd7e03c3309a36b5211b9a993a2..c15822235213fb1e71c58f81497eb40d09c11cca 100644
+--- a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf
++++ b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbNorFlashStandaloneMm.inf
+@@ -38,7 +38,7 @@
+   MemoryAllocationLib
+   MmServicesTableLib
+   StandaloneMmDriverEntryPoint
+-  GptLib
++  NvidiaGptLib
+   ArmSvcLib
+   StandaloneMmOpteeLib
+   PlatformResourceLib
+diff --git a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbPrivate.h b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbPrivate.h
+index 06cc7a2babff11ac149ab7ff1a49e168e4a44f22..350bad66eadabfa254fa1b19eedfe5bcd53ebe31 100644
+--- a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbPrivate.h
++++ b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/FvbPrivate.h
+@@ -23,7 +23,7 @@
+ #include <Library/UefiBootServicesTableLib.h>
+ #include <Library/UefiRuntimeLib.h>
+ #include <Library/DevicePathLib.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/StandaloneMmOpteeDeviceMem.h>
+ 
+ #include <Protocol/FirmwareVolumeBlock.h>
+diff --git a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
+index 13c26aab776d513592e0acfffec0892863b24ca8..5c964a8dc4b807516a601e08ef857c9c4bfdd550 100644
+--- a/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
++++ b/Silicon/NVIDIA/Drivers/FvbNorFlashDxe/StandaloneMmFixupPcd.inf
+@@ -29,7 +29,7 @@
+   DebugLib
+   MmServicesTableLib
+   PcdLib
+-  GptLib
++  NvidiaGptLib
+   StandaloneMmOpteeLib
+ 
+ [Pcd]
+diff --git a/Silicon/NVIDIA/Drivers/FwPartitionBlockIoDxe/FwPartitionBlockIoDxe.c b/Silicon/NVIDIA/Drivers/FwPartitionBlockIoDxe/FwPartitionBlockIoDxe.c
+index c16ad81d77540cda882c55a9c550f38097ab1a2d..c9357c8f13aaa3c8edd55115fe55693f86540531 100644
+--- a/Silicon/NVIDIA/Drivers/FwPartitionBlockIoDxe/FwPartitionBlockIoDxe.c
++++ b/Silicon/NVIDIA/Drivers/FwPartitionBlockIoDxe/FwPartitionBlockIoDxe.c
+@@ -16,7 +16,7 @@
+ #include <Library/HobLib.h>
+ #include <Library/DevicePathLib.h>
+ #include <Library/FwPartitionDeviceLib.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/PcdLib.h>
+ #include <Library/PlatformResourceLib.h>
+diff --git a/Silicon/NVIDIA/Drivers/FwPartitionMmDxe/FwPartitionNorFlashStmm.c b/Silicon/NVIDIA/Drivers/FwPartitionMmDxe/FwPartitionNorFlashStmm.c
+index f959610527a5cdc7d36ca1cfbf01f69a440358ea..d7fa4e07665f800f8c417d5f7c1b35742164ce27 100644
+--- a/Silicon/NVIDIA/Drivers/FwPartitionMmDxe/FwPartitionNorFlashStmm.c
++++ b/Silicon/NVIDIA/Drivers/FwPartitionMmDxe/FwPartitionNorFlashStmm.c
+@@ -16,7 +16,7 @@
+ #include <Library/DebugLib.h>
+ #include <Library/IoLib.h>
+ #include <Library/FwPartitionDeviceLib.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/PcdLib.h>
+ #include <Library/PlatformResourceLib.h>
+diff --git a/Silicon/NVIDIA/Drivers/FwPartitionNorFlashDxe/FwPartitionNorFlashDxe.c b/Silicon/NVIDIA/Drivers/FwPartitionNorFlashDxe/FwPartitionNorFlashDxe.c
+index 42cb206903d0df19ef95ec62af8b7d11ba6fef86..903c76ad066f63014f2cf388ff1ce663147fb60d 100644
+--- a/Silicon/NVIDIA/Drivers/FwPartitionNorFlashDxe/FwPartitionNorFlashDxe.c
++++ b/Silicon/NVIDIA/Drivers/FwPartitionNorFlashDxe/FwPartitionNorFlashDxe.c
+@@ -17,7 +17,7 @@
+ #include <Library/HobLib.h>
+ #include <Library/DevicePathLib.h>
+ #include <Library/FwPartitionDeviceLib.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/PcdLib.h>
+ #include <Library/PlatformResourceLib.h>
+diff --git a/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.c b/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.c
+index c85930b80b3345f06abf170fd4efe270bb73de4d..f7f95b46e8f9c54861fdce4c81ac90b25bf1b6cb 100644
+--- a/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.c
++++ b/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.c
+@@ -15,7 +15,7 @@
+ #include <NorFlashPrivate.h>
+ #include <Protocol/QspiController.h>
+ #include <Uefi/UefiGpt.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ 
+ #include <MacronixAsp.h>
+ 
+diff --git a/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.inf b/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.inf
+index 7277f96d64a1164478616b2f3f52783048324c86..1c0be98ed3d881a01eb4b219f0147bb0d4f99bd9 100644
+--- a/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.inf
++++ b/Silicon/NVIDIA/Drivers/NorFlashDxe/NorFlashStandaloneMmDice.inf
+@@ -41,7 +41,7 @@
+   ArmSvcLib
+   MmServicesTableLib
+   StandaloneMmOpteeLib
+-  GptLib
++  NvidiaGptLib
+ 
+ [Pcd]
+   gEfiMdeModulePkgTokenSpaceGuid.PcdEmuVariableNvModeEnable
+diff --git a/Silicon/NVIDIA/Include/Library/GptLib.h b/Silicon/NVIDIA/Include/Library/NvidiaGptLib.h
+similarity index 100%
+rename from Silicon/NVIDIA/Include/Library/GptLib.h
+rename to Silicon/NVIDIA/Include/Library/NvidiaGptLib.h
+diff --git a/Silicon/NVIDIA/Library/BrBctUpdateDeviceLib/BrBctUpdateDeviceLib.inf b/Silicon/NVIDIA/Library/BrBctUpdateDeviceLib/BrBctUpdateDeviceLib.inf
+index e9c05f50547133069e397b491d421a5e72a348c4..9216a11823fc84024abefbde28bb131685cf8657 100644
+--- a/Silicon/NVIDIA/Library/BrBctUpdateDeviceLib/BrBctUpdateDeviceLib.inf
++++ b/Silicon/NVIDIA/Library/BrBctUpdateDeviceLib/BrBctUpdateDeviceLib.inf
+@@ -25,7 +25,7 @@
+   BaseLib
+   DebugLib
+   FwPartitionDeviceLib
+-  GptLib
++  NvidiaGptLib
+   PcdLib
+   PlatformResourceLib
+ 
+diff --git a/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.c b/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.c
+index 7cccfcd1a08b0ffca486d7b67b8950b74795ea13..a04f3e478fca6cbdfab69ecd8a8a3752d96ee4ee 100644
+--- a/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.c
++++ b/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.c
+@@ -13,7 +13,7 @@
+ #include <Library/BootChainInfoLib.h>
+ #include <Library/DebugLib.h>
+ #include <Library/FwPartitionDeviceLib.h>
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/NVIDIADebugLib.h>
+ #include <Library/TegraPlatformInfoLib.h>
+diff --git a/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.inf b/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.inf
+index 9a41f4c95a95d6bdfcaf9f6ffa090607766523a4..2d1e0564ecd3ced79de015684e31d8b996cc95a7 100644
+--- a/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.inf
++++ b/Silicon/NVIDIA/Library/FwPartitionDeviceLib/FwPartitionDeviceLib.inf
+@@ -26,4 +26,4 @@
+   BaseLib
+   BootChainInfoLib
+   DebugLib
+-  GptLib
++  NvidiaGptLib
+diff --git a/Silicon/NVIDIA/Library/GptLib/GptLib.c b/Silicon/NVIDIA/Library/GptLib/GptLib.c
+index 886d20280b07f0d0a917758a10fc1bbaf67c1b67..4f31a95abcef048ad08bc77a1f7f10e9360c6715 100644
+--- a/Silicon/NVIDIA/Library/GptLib/GptLib.c
++++ b/Silicon/NVIDIA/Library/GptLib/GptLib.c
+@@ -9,7 +9,7 @@
+ 
+ **/
+ 
+-#include <Library/GptLib.h>
++#include <Library/NvidiaGptLib.h>
+ #include <Library/BaseLib.h>
+ #include <Library/NVIDIADebugLib.h>
+ 
+diff --git a/Silicon/NVIDIA/Library/GptLib/GptLib.inf b/Silicon/NVIDIA/Library/GptLib/GptLib.inf
+index 909c976cba18e41e5b5ff86e48124321e3897970..8b3d9db56fd2d6b86687bea8b702258ffa5ed6dd 100644
+--- a/Silicon/NVIDIA/Library/GptLib/GptLib.inf
++++ b/Silicon/NVIDIA/Library/GptLib/GptLib.inf
+@@ -11,11 +11,11 @@
+ 
+ [Defines]
+   INF_VERSION                    = 0x00010005
+-  BASE_NAME                      = GptLib
++  BASE_NAME                      = NvidiaGptLib
+   FILE_GUID                      = 515188ea-9abd-4b2a-b9a6-e7639a126170
+   MODULE_TYPE                    = BASE
+   VERSION_STRING                 = 1.0
+-  LIBRARY_CLASS                  = GptLib
++  LIBRARY_CLASS                  = NvidiaGptLib
+ 
+ [Sources.common]
+   GptLib.c

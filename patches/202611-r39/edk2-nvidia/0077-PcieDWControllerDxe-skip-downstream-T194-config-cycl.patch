@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:19:38 -0500
+Subject: [PATCH] PcieDWControllerDxe: skip downstream T194 config cycles while
+ DLL is inactive
+
+Sample link status on every access instead of caching link training at
+startup. Return absent-device semantics before programming the iATU.
+Keep DBI, ECAM and CRS handling intact. On AGX Xavier this avoids about 462 ms
+of timeouts across three empty links with the SATA endpoint still visible.
+
+diff --git a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+index a0a39d98..bd63d7cd 100644
+--- a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+@@ -473,6 +473,20 @@ PcieConfigurationAccess (
+         if (PciAddress.Bus != This->MinBusNumber) {
+           // Setup ATU
+           UINT8  AtuType;
++
++          // A config transaction on a down T194 link waits for completion
++          // timeout. Sample DLLLA on each access so retraining is visible;
++          // never gate the root port DBI or an active endpoint returning CRS.
++          if (Private->IsT194 &&
++              ((MmioRead32 (Private->DbiBase + PCI_EXP_LNKCTL_STATUS) & PCI_EXP_LNKCTL_STATUS_DLL_ACTIVE) == 0))
++          {
++            if (Read) {
++              SetMem (Buffer, Length, 0xFF);
++            }
++
++            return EFI_SUCCESS;
++          }
++
+           if (PciAddress.Bus == (This->MinBusNumber + 1)) {
+             AtuType = TEGRA_PCIE_ATU_TYPE_CFG0;
+           } else {

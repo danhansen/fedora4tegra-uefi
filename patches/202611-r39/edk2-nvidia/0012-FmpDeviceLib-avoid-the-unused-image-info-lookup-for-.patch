@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:07:50 -0500
+Subject: [PATCH] FmpDeviceLib: avoid the unused image info lookup for backup
+ BCT
+
+
+diff --git a/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c b/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c
+index 5678f9c9..301619e7 100644
+--- a/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c
++++ b/Silicon/NVIDIA/Library/FmpDeviceLib/TegraFmp.c
+@@ -1376,7 +1376,6 @@ UpdateBctBackupPartition (
+   EFI_STATUS                   Status;
+   UINTN                        ImageIndex;
+   CONST VOID                   *DataBuffer;
+-  CONST FW_PACKAGE_IMAGE_INFO  *PkgImageInfo;
+ 
+   Status = GetPackageImageIndex (Header, BR_BCT_BACKUP_PARTITION_NAME, &ImageIndex);
+   if (EFI_ERROR (Status)) {
+@@ -1384,8 +1383,7 @@ UpdateBctBackupPartition (
+     return EFI_SUCCESS;
+   }
+ 
+-  PkgImageInfo = FwPackageImageInfoPtr (Header, ImageIndex);
+-  DataBuffer   = FwPackageImageDataPtr (Header, ImageIndex);
++  DataBuffer = FwPackageImageDataPtr (Header, ImageIndex);
+ 
+   Status = mBrBctUpdateProtocol->UpdateBackupPartition (
+                                    mBrBctUpdateProtocol,

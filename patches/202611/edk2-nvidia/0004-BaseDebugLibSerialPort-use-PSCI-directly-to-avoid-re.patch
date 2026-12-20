@@ -1,0 +1,62 @@
+From 49a4f531774d037df8272191be223233c92107b2 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 17:32:35 -0500
+Subject: [PATCH] BaseDebugLibSerialPort: use PSCI directly to avoid reset
+ constructor cycle
+
+Adapted from NVIDIA 5fe6aee40a56bb38259d15f720353f1fcde195ac for the R35 assert path.
+
+diff --git a/Silicon/NVIDIA/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf b/Silicon/NVIDIA/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf
+index b568b10040e63e9f022f54ea3b05c2067ad91b94..a44f7b5dae4220ff89030d4a146b0a8388d524c8 100644
+--- a/Silicon/NVIDIA/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf
++++ b/Silicon/NVIDIA/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf
+@@ -27,6 +27,7 @@
+   DebugLib.c
+ 
+ [Packages]
++  ArmPkg/ArmPkg.dec
+   MdePkg/MdePkg.dec
+   MdeModulePkg/MdeModulePkg.dec
+   Silicon/NVIDIA/NVIDIA.dec
+@@ -38,7 +39,7 @@
+   PrintLib
+   BaseLib
+   DebugPrintErrorLevelLib
+-  ResetSystemLib
++  ArmMonitorLib
+ 
+ [Pcd]
+   gEfiMdePkgTokenSpaceGuid.PcdDebugClearMemoryValue     ## SOMETIMES_CONSUMES
+diff --git a/Silicon/NVIDIA/Library/BaseDebugLibSerialPort/DebugLib.c b/Silicon/NVIDIA/Library/BaseDebugLibSerialPort/DebugLib.c
+index f84c8fb09fff49a4ac40ddb1c58afe5b1f8a5cd0..4ba681e5a224dea5a1bccc05068f8d8a757c1143 100644
+--- a/Silicon/NVIDIA/Library/BaseDebugLibSerialPort/DebugLib.c
++++ b/Silicon/NVIDIA/Library/BaseDebugLibSerialPort/DebugLib.c
+@@ -22,7 +22,8 @@
+ #include <Library/SerialPortLib.h>
+ #include <Library/DebugPrintErrorLevelLib.h>
+ #include <Library/TimerLib.h>
+-#include <Library/ResetSystemLib.h>
++#include <IndustryStandard/ArmStdSmc.h>
++#include <Library/ArmMonitorLib.h>
+ 
+ //
+ // Define the maximum debug and assert message length that this library supports
+@@ -224,6 +225,7 @@ DebugAssert (
+ {
+   CHAR8   Buffer[MAX_DEBUG_MESSAGE_LENGTH];
+   UINT32  ResetDelay;
++  ARM_MONITOR_ARGS  Args = { 0 };
+ 
+   //
+   // Generate the ASSERT() message in Ascii format
+@@ -250,7 +252,9 @@ DebugAssert (
+       MicroSecondDelay (ResetDelay * 1000000);
+     }
+ 
+-    ResetCold ();
++    // ArmPsciResetSystemLib's constructor depends on DebugLib.
++    Args.Arg0 = ARM_SMC_ID_PSCI_SYSTEM_RESET;
++    ArmMonitorCall (&Args);
+   }
+ }
+ 

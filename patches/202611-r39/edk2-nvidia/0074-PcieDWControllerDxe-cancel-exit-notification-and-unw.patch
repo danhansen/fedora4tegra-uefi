@@ -1,0 +1,216 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:01:17 -0500
+Subject: [PATCH] PcieDWControllerDxe: cancel exit notification and unwind
+ failed bridge registration
+
+
+diff --git a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+index d9f5244b..a0a39d98 100644
+--- a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+@@ -1664,11 +1664,12 @@ DeviceDiscoveryNotify (
+   UINT32                                       NumberOfInterruptMaps;
+   UINT32                                       Index;
+   UINT32                                       Index2;
+-  NVIDIA_DEVICE_TREE_INTERRUPT_MAP_DATA        *InterruptMap;
++  NVIDIA_DEVICE_TREE_INTERRUPT_MAP_DATA        *InterruptMap = NULL;
+   NVIDIA_CONFIGURATION_MANAGER_TOKEN_PROTOCOL  *CMTokenProtocol;
+-  CM_OBJECT_TOKEN                              *TokenMap;
++  CM_OBJECT_TOKEN                              *TokenMap = NULL;
+   UINT32                                       NumberOfRanges;
+-  NVIDIA_DEVICE_TREE_RANGES_DATA               *RangesArray;
++  NVIDIA_DEVICE_TREE_RANGES_DATA               *RangesArray = NULL;
++  BOOLEAN                                      ControllerReady = FALSE;
+   UINT32                                       RangeIndex;
+ 
+   Status    = EFI_SUCCESS;
+@@ -1778,7 +1779,7 @@ DeviceDiscoveryNotify (
+         if (EFI_ERROR (Status)) {
+           DEBUG ((DEBUG_ERROR, "%a: Unable to locate ECAM address range\n", __FUNCTION__));
+           Status = EFI_UNSUPPORTED;
+-          break;
++          goto ErrorExit;
+         }
+       }
+ 
+@@ -2018,32 +2019,32 @@ DeviceDiscoveryNotify (
+       Status         = DeviceTreeGetRanges (DeviceTreeNode->NodeOffset, "ranges", NULL, &NumberOfRanges);
+       if (EFI_ERROR (Status) && (Status != EFI_BUFFER_TOO_SMALL)) {
+         DEBUG ((DEBUG_ERROR, "PCIe Controller: Unsupported ranges configuration: %r\r\n", Status));
+-        break;
++        goto ErrorExit;
+       }
+ 
+-      if (NumberOfRanges == 0) {
+-        DEBUG ((DEBUG_ERROR, "PCIe Controller: Unsupported ranges configuration: No ranges found\r\n"));
++      if ((NumberOfRanges == 0) || (NumberOfRanges > ARRAY_SIZE (Private->AddressMapInfo))) {
++        DEBUG ((DEBUG_ERROR, "PCIe Controller: Unsupported ranges count: %u\r\n", NumberOfRanges));
+         Status = EFI_UNSUPPORTED;
+-        break;
++        goto ErrorExit;
+       }
+ 
+       RangesArray = AllocatePool (sizeof (NVIDIA_DEVICE_TREE_RANGES_DATA) * NumberOfRanges);
+       if (RangesArray == NULL) {
+         DEBUG ((DEBUG_ERROR, "PCIe Controller: Unable to allocate space for %u ranges\n", NumberOfRanges));
+         Status = EFI_OUT_OF_RESOURCES;
+-        break;
++        goto ErrorExit;
+       }
+ 
+       Status = DeviceTreeGetRanges (DeviceTreeNode->NodeOffset, "ranges", RangesArray, &NumberOfRanges);
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "PCIe Controller: Unable to get ranges: %r\r\n", Status));
+-        break;
++        goto ErrorExit;
+       }
+ 
+       Status = CMTokenProtocol->AllocateTokens (CMTokenProtocol, 2, &TokenMap);
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "%a: Unable to allocate 2 tokens for the ConfigSpaceInfo token maps\n", __FUNCTION__));
+-        break;
++        goto ErrorExit;
+       }
+ 
+       Private->ConfigSpaceInfo.AddressMapToken   = TokenMap[0];
+@@ -2054,7 +2055,8 @@ DeviceDiscoveryNotify (
+       InterruptMap = AllocateZeroPool (PCIE_NUMBER_OF_INTERRUPT_MAP * sizeof (NVIDIA_DEVICE_TREE_INTERRUPT_MAP_DATA));
+       if (InterruptMap == NULL) {
+         DEBUG ((DEBUG_ERROR, "%a: Unable to allocate space for %d interrupt maps\n", __FUNCTION__, PCIE_NUMBER_OF_INTERRUPT_MAP));
+-        return EFI_OUT_OF_RESOURCES;
++        Status = EFI_OUT_OF_RESOURCES;
++        goto ErrorExit;
+       }
+ 
+       NumberOfInterruptMaps = PCIE_NUMBER_OF_INTERRUPT_MAP;
+@@ -2062,15 +2064,13 @@ DeviceDiscoveryNotify (
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "%a: Got %r trying to get PCIE interrupt map\n", __FUNCTION__, Status));
+         ASSERT (!EFI_ERROR (Status));
+-        FreePool (InterruptMap);
+-        break;
++        goto ErrorExit;
+       }
+ 
+       Status = CMTokenProtocol->AllocateTokens (CMTokenProtocol, PCIE_NUMBER_OF_INTERRUPT_MAP, &TokenMap);
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "%a: Unable to allocate %d tokens for the InterruptMap token map\n", __FUNCTION__, PCIE_NUMBER_OF_INTERRUPT_MAP));
+-        FreePool (InterruptMap);
+-        break;
++        goto ErrorExit;
+       }
+ 
+       DEBUG ((DEBUG_VERBOSE, "%a: NumberOfInterruptMaps = %u\n", __FUNCTION__, NumberOfInterruptMaps));
+@@ -2091,8 +2091,7 @@ DeviceDiscoveryNotify (
+       } else {
+         Status = EFI_DEVICE_ERROR;
+         DEBUG ((DEBUG_ERROR, "%a: Expected %d interrupt maps, got %u\r\n", __FUNCTION__, PCIE_NUMBER_OF_INTERRUPT_MAP, NumberOfInterruptMaps));
+-        FreePool (InterruptMap);
+-        break;
++        goto ErrorExit;
+       }
+ 
+       for (Index = 0; Index < PCIE_NUMBER_OF_INTERRUPT_MAP; Index++) {
+@@ -2100,13 +2099,14 @@ DeviceDiscoveryNotify (
+       }
+ 
+       FreePool (InterruptMap);
++      InterruptMap = NULL;
+       FreePool (TokenMap);
+       TokenMap = NULL;
+ 
+       Status = CMTokenProtocol->AllocateTokens (CMTokenProtocol, NumberOfRanges, &TokenMap);
+       if (EFI_ERROR (Status)) {
+         DEBUG ((DEBUG_ERROR, "%a: Unable to allocate %u tokens for the AddressMap token map\n", __FUNCTION__, NumberOfRanges));
+-        break;
++        goto ErrorExit;
+       }
+ 
+       for (Index = 0; Index < NumberOfRanges; Index++) {
+@@ -2125,13 +2125,15 @@ DeviceDiscoveryNotify (
+ 
+       if (Property == NULL) {
+         DEBUG ((DEBUG_ERROR, "%a: Failed to get P2U PHY entries\n", __FUNCTION__));
+-        return EFI_UNSUPPORTED;
++        Status = EFI_UNSUPPORTED;
++        goto ErrorExit;
+       }
+ 
+       Private->P2UId = (UINT32 *)AllocateZeroPool (PropertySize);
+       if (Private->P2UId == NULL) {
+         DEBUG ((DEBUG_ERROR, "%a: Unable to P2UId size %d\n", __FUNCTION__, PropertySize));
+-        return EFI_OUT_OF_RESOURCES;
++        Status = EFI_OUT_OF_RESOURCES;
++        goto ErrorExit;
+       }
+ 
+       Private->P2UIdCount = PropertySize / sizeof (UINT32);
+@@ -2176,6 +2178,7 @@ DeviceDiscoveryNotify (
+         goto ErrorExit;
+       }
+ 
++      ControllerReady = TRUE;
+       Status = gBS->CreateEventEx (
+                       EVT_NOTIFY_SIGNAL,
+                       TPL_CALLBACK,
+@@ -2302,6 +2305,11 @@ DeviceDiscoveryNotify (
+                                  );
+ 
+       // Setup configuration structure
++      if (RootBridge->DevicePath == NULL) {
++        Status = EFI_OUT_OF_RESOURCES;
++        goto ErrorExit;
++      }
++
+       if (Private->EcamBase != 0) {
+         Private->ConfigSpaceInfo.BaseAddress = Private->EcamBase;
+       } else {
+@@ -2378,14 +2386,43 @@ DeviceDiscoveryNotify (
+       }
+ 
+ ErrorExit:
+-      if (EFI_ERROR (Status)) {
+-        if (RootBridge != NULL) {
+-          FreePool (RootBridge);
+-        }
++      if (TokenMap != NULL) {
++        FreePool (TokenMap);
++      }
++
++      if (InterruptMap != NULL) {
++        FreePool (InterruptMap);
++      }
++
++      if (RangesArray != NULL) {
++        FreePool (RangesArray);
++      }
+ 
++      if (EFI_ERROR (Status)) {
+         if (Private != NULL) {
++          // The exit callback owns a reference to Private until unregistered.
++          if (Private->ExitBootServicesEvent != NULL) {
++            gBS->CloseEvent (Private->ExitBootServicesEvent);
++          }
++
++          if (ControllerReady) {
++            UninitializeController (Private);
++          }
++
++          if (Private->P2UId != NULL) {
++            FreePool (Private->P2UId);
++          }
++
+           FreePool (Private);
+         }
++
++        if (RootBridge != NULL) {
++          if (RootBridge->DevicePath != NULL) {
++            FreePool (RootBridge->DevicePath);
++          }
++
++          FreePool (RootBridge);
++        }
+       }
+ 
+       break;

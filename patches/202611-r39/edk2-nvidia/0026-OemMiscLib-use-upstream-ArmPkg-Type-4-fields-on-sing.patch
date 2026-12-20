@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:13:15 -0500
+Subject: [PATCH] OemMiscLib: use upstream ArmPkg Type 4 fields on
+ single-socket Jetson
+
+
+diff --git a/Silicon/NVIDIA/Library/OemMiscLib/OemMiscLib.c b/Silicon/NVIDIA/Library/OemMiscLib/OemMiscLib.c
+index 1b435550..85dd4a74 100644
+--- a/Silicon/NVIDIA/Library/OemMiscLib/OemMiscLib.c
++++ b/Silicon/NVIDIA/Library/OemMiscLib/OemMiscLib.c
+@@ -633,60 +633,6 @@ OemGetSerialNumber (
+   return SerialNumber;
+ }
+ 
+-/**
+-  OemGetSocketDesignation
+-  Get the Socket Designation of the Processor Index from the DT.
+-
+-  @param Index The Processor Index.
+-
+-  @return Null terminated unicode string for the SocketDesignation.
+-**/
+-STATIC
+-CHAR16 *
+-OemGetSocketDesignation (
+-  IN UINTN  Index
+-  )
+-{
+-  CHAR16      *SocketDesignation;
+-  VOID        *DtbBase;
+-  UINTN       DtbSize;
+-  CONST VOID  *Property;
+-  INT32       Length;
+-  EFI_STATUS  Status;
+-  CHAR8       Type4tNodeStr[] = "/firmware/smbios/type4@xx";
+-  INT32       NodeOffset;
+-
+-  SocketDesignation = NULL;
+-
+-  Status = DtPlatformLoadDtb (&DtbBase, &DtbSize);
+-  if (EFI_ERROR (Status)) {
+-    return NULL;
+-  }
+-
+-  AsciiSPrint (Type4tNodeStr, sizeof (Type4tNodeStr), "/firmware/smbios/type4@%u", Index);
+-  NodeOffset = FdtPathOffset (DtbBase, Type4tNodeStr);
+-  if (NodeOffset < 0) {
+-    return NULL;
+-  }
+-
+-  Property = FdtGetProp (DtbBase, NodeOffset, "socket-designation", &Length);
+-  if ((Property != NULL) && (Length != 0)) {
+-    SocketDesignation = AllocateZeroPool (Length * sizeof (CHAR16));
+-    if (SocketDesignation == NULL) {
+-      DEBUG ((DEBUG_ERROR, "%a: Out of Resources.\r\n", __FUNCTION__));
+-      return NULL;
+-    }
+-
+-    AsciiStrToUnicodeStrS (
+-      Property,
+-      SocketDesignation,
+-      (Length * sizeof (CHAR16))
+-      );
+-  }
+-
+-  return SocketDesignation;
+-}
+-
+ /**
+  * Get the Serial Number for a given Socket Index
+  *
+@@ -803,12 +749,9 @@ OemUpdateSmbiosInfo (
+     case SerialNumberType03:
+       HiiString = (CHAR16 *)PcdGetPtr (PcdChassisSerialNumber);
+       break;
+-    case ProcessorSocketDesType04_0 ... ProcessorSocketDesType04_15:
+-      ASSERT (FIELD_TO_INDEX (Field, ProcessorSocketDesType04_0) < PcdGet32 (PcdTegraMaxSockets));
+-      HiiString = OemGetSocketDesignation (FIELD_TO_INDEX (Field, ProcessorSocketDesType04_0));
+-      break;
+-    case ProcessorSerialNumType04_0 ... ProcessorSerialNumType04_15:
+-      HiiString = GetCpuSerialNum (FIELD_TO_INDEX (Field, ProcessorSerialNumType04_0));
++    case ProcessorSerialNumType04:
++      // Upstream ArmPkg supplies the designation and has one serial field.
++      HiiString = GetCpuSerialNum (0);
+       break;
+     case ProcessorVersionType04:
+       HiiString = GetProcessorVersion ();

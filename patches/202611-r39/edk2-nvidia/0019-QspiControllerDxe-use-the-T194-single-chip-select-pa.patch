@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:10:19 -0500
+Subject: [PATCH] QspiControllerDxe: use the T194 single chip select path
+
+Restore the relevant part of NVIDIA 8b80341e in reverse on R39.2.2.
+
+diff --git a/Silicon/NVIDIA/Drivers/QspiControllerDxe/QspiControllerDxe.c b/Silicon/NVIDIA/Drivers/QspiControllerDxe/QspiControllerDxe.c
+index 6b961423..4618627d 100644
+--- a/Silicon/NVIDIA/Drivers/QspiControllerDxe/QspiControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/QspiControllerDxe/QspiControllerDxe.c
+@@ -29,6 +29,7 @@
+ #define QSPI_CONTROLLER_SIGNATURE  SIGNATURE_32('Q','S','P','I')
+ 
+ #define QSPI_NUM_CHIP_SELECTS_DEFAULT  1
++#define QSPI_NUM_CHIP_SELECTS_T194     1
+ #define QSPI_NUM_CHIP_SELECTS_T234     1
+ #define QSPI_NUM_CHIP_SELECTS_T264     1
+ #define QSPI_NUM_CHIP_SELECTS_TH500    4
+@@ -304,7 +305,9 @@ QspiControllerApplyDeviceSpecificSettings (
+   //
+   // Enable/Disable wait state
+   //
+-  if ((Private->ControllerType == CONTROLLER_TYPE_QSPI)) {
++  if ((TegraGetChipID () != T194_CHIP_ID) &&
++      (Private->ControllerType == CONTROLLER_TYPE_QSPI))
++  {
+     if (DeviceFeature == QspiDevFeatWaitStateEn) {
+       Status = QspiEnableWaitState (Private->QspiBaseAddress, TRUE);
+       if (EFI_ERROR (Status)) {
+@@ -381,6 +384,9 @@ DetectNumChipSelects (
+   ChipID = TegraGetChipID ();
+ 
+   switch (ChipID) {
++    case T194_CHIP_ID:
++      NumChipSelects = QSPI_NUM_CHIP_SELECTS_T194;
++      break;
+     case T234_CHIP_ID:
+       NumChipSelects = QSPI_NUM_CHIP_SELECTS_T234;
+       break;

@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:21:26 -0500
+Subject: [PATCH] T194: preserve recovery without PCIe enumeration via R39
+ discovery policy
+
+
+diff --git a/Platform/NVIDIA/NVIDIA.common.dsc.inc b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+index a4f8e553..d50ca3b7 100644
+--- a/Platform/NVIDIA/NVIDIA.common.dsc.inc
++++ b/Platform/NVIDIA/NVIDIA.common.dsc.inc
+@@ -739,6 +739,7 @@ CONFIG_FMP_CERTIFICATES_DTB_MAX_SIZE=0
+ [PcdsFixedAtBuild.common]
+ !ifdef CONFIG_SOC_T194
+   gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported|FALSE
++  gNVIDIATokenSpaceGuid.PcdDisablePcieInRcm|TRUE
+   gEfiMdeModulePkgTokenSpaceGuid.PcdPciCrsTimeoutSeconds|1
+ !endif
+ !ifdef CONFIG_ACPI_THERMAL_ZONE_SINGLE
+diff --git a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+index 84c30b06..d9f5244b 100644
+--- a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+@@ -102,6 +102,7 @@ NVIDIA_DEVICE_DISCOVERY_CONFIG  gDeviceDiscoverDriverConfig = {
+   .AutoDeassertReset               = FALSE,
+   .AutoDeassertPg                  = FALSE,
+   .SkipEdkiiNondiscoverableInstall = TRUE,
++  .DisableInRcm                    = FixedPcdGetBool (PcdDisablePcieInRcm),
+   .ThreadedDeviceStart             = TRUE
+ };
+ 
+diff --git a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.inf b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.inf
+index 8dcf6b09..e2b116d4 100644
+--- a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.inf
++++ b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.inf
+@@ -46,6 +46,9 @@
+   DxeServicesTableLib
+   DevicePathLib
+ 
++[FixedPcd]
++  gNVIDIATokenSpaceGuid.PcdDisablePcieInRcm
++
+ [Pcd]
+   gNVIDIATokenSpaceGuid.PcdBPMPPCIeControllerEnable
+   gNVIDIATokenSpaceGuid.PcdPcieEntryInAcpi
+diff --git a/Silicon/NVIDIA/NVIDIA.dec b/Silicon/NVIDIA/NVIDIA.dec
+index c402bf47..669fd30b 100644
+--- a/Silicon/NVIDIA/NVIDIA.dec
++++ b/Silicon/NVIDIA/NVIDIA.dec
+@@ -340,6 +340,7 @@
+   gNVIDIAAvbUiProtocolGuid                              = { 0x7a8f2e3d, 0x4c5b, 0x6a9e, { 0x8d, 0x7f, 0x1c, 0x2b, 0x3a, 0x4e, 0x5f, 0x60 } }
+ 
+ [PcdsFixedAtBuild.common]
++  gNVIDIATokenSpaceGuid.PcdDisablePcieInRcm|FALSE|BOOLEAN|0x00000196
+   # FALSE for CPUs where Aff0 identifies the core rather than the thread.
+   gNVIDIATokenSpaceGuid.PcdAffinityMpIdrSupported|TRUE|BOOLEAN|0x00000195
+ #Tegra Combined UART mailboxes

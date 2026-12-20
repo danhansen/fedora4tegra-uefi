@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:16:44 -0500
+Subject: [PATCH] XhciControllerDxe: remove obsolete IFR startup locals
+
+
+diff --git a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
+index 5ae86d85..08eb1e73 100644
+--- a/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/XhciControllerDxe/XhciControllerDxe.c
+@@ -254,17 +254,12 @@ DeviceDiscoveryNotify (
+   UINTN                            i;
+   XHCICONTROLLER_DXE_PRIVATE       *Private;
+   NON_DISCOVERABLE_DEVICE          *Device;
+-  BOOLEAN                          LoadIfrRom;
+-  TEGRA_PLATFORM_TYPE              PlatformType;
+   NVIDIA_POWER_GATE_NODE_PROTOCOL  *PgProtocol = NULL;
+   UINT32                           Index;
+   UINT32                           PgState;
+   EFI_STATUS                       ErrorStatus;
+   VOID                             *ErrorProtocol;
+ 
+-  LoadIfrRom   = FALSE;
+-  PlatformType = TegraGetPlatform ();
+-
+   switch (Phase) {
+     case DeviceDiscoveryDriverBindingStart:
+ 

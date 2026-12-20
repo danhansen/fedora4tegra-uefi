@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:07:18 -0500
+Subject: [PATCH] FmpParamLib: drop unused DT GUID flag without changing GUID
+ selection
+
+
+diff --git a/Silicon/NVIDIA/Library/FmpParamLib/FmpParamLib.c b/Silicon/NVIDIA/Library/FmpParamLib/FmpParamLib.c
+index 69bb6cde..e2bdd115 100644
+--- a/Silicon/NVIDIA/Library/FmpParamLib/FmpParamLib.c
++++ b/Silicon/NVIDIA/Library/FmpParamLib/FmpParamLib.c
+@@ -51,7 +51,6 @@ FmpParamLibInit (
+   INT32       Length;
+   EFI_GUID    DtbImageTypeIdGuid;
+   UINTN       GuidSize;
+-  BOOLEAN     DtbGuidValid = FALSE;
+   UINTN       Index;
+   EFI_GUID    *NonUniqueGuid;
+   UINTN       NonUniqueGuidCount;
+@@ -80,7 +79,6 @@ FmpParamLibInit (
+ 
+         GuidSize = sizeof (DtbImageTypeIdGuid);
+         PcdSetPtrS (PcdSystemFmpCapsuleImageTypeIdGuid, &GuidSize, &DtbImageTypeIdGuid);
+-        DtbGuidValid = TRUE;
+       }
+     }
+ 

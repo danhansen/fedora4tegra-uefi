@@ -1,0 +1,327 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 23:47:47 -0500
+Subject: [PATCH] PlatformResourceLib: implement R39 SocResourceConfig directly
+ for T194
+
+Select the implementation at link time as on T234, without restoring R36 runtime dispatch or a second set of public declarations. Keep CPUBL layout and NVG discovery specific to Xavier.
+
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c b/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
+index a58ca1c0..d33325cc 100644
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
++++ b/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.c
+@@ -24,7 +24,7 @@
+ #include <T194/T194Definitions.h>
+ 
+ #include "PlatformResourceConfig.h"
+-#include "T194ResourceConfig.h"
++#include "SocResourceConfig.h"
+ #include "T194ResourceConfigPrivate.h"
+ 
+ TEGRA_MMIO_INFO  T194MmioInfo[] = {
+@@ -318,13 +318,14 @@ T194GetResourceConfig (
+ 
+ **/
+ NVDA_MEMORY_REGION *
+-T194GetDramPageBlacklistInfoAddress (
+-  IN  UINTN  CpuBootloaderAddress
++EFIAPI
++GetDramPageBlacklistInfoAddress (
++  VOID
+   )
+ {
+   TEGRA_CPUBL_PARAMS  *CpuBootloaderParams;
+ 
+-  CpuBootloaderParams = (TEGRA_CPUBL_PARAMS *)(VOID *)CpuBootloaderAddress;
++  CpuBootloaderParams = (TEGRA_CPUBL_PARAMS *)GetCPUBLBaseAddress ();
+ 
+   T194DramPageBlacklistInfoAddress[0].MemoryBaseAddress = CpuBootloaderParams->DramPageBlacklistInfoAddress & ~EFI_PAGE_MASK;
+   T194DramPageBlacklistInfoAddress[0].MemoryLength      = SIZE_64KB;
+@@ -337,13 +338,14 @@ T194GetDramPageBlacklistInfoAddress (
+ 
+ **/
+ UINT64
+-T194GetDTBBaseAddress (
+-  IN UINTN  CpuBootloaderAddress
++EFIAPI
++GetDTBBaseAddress (
++  VOID
+   )
+ {
+   TEGRA_CPUBL_PARAMS  *CpuBootloaderParams;
+ 
+-  CpuBootloaderParams = (TEGRA_CPUBL_PARAMS *)(VOID *)CpuBootloaderAddress;
++  CpuBootloaderParams = (TEGRA_CPUBL_PARAMS *)GetCPUBLBaseAddress ();
+ 
+   return CpuBootloaderParams->BlDtbLoadAddress;
+ }
+@@ -353,8 +355,9 @@ T194GetDTBBaseAddress (
+ 
+ **/
+ UINT64
+-T194GetGRBlobBaseAddress (
+-  IN UINTN  CpuBootloaderAddress
++EFIAPI
++GetGRBlobBaseAddress (
++  VOID
+   )
+ {
+   TEGRA_CPUBL_PARAMS          *CpuBootloaderParams;
+@@ -364,7 +367,7 @@ T194GetGRBlobBaseAddress (
+   UINT64                      FvOffset;
+   UINT64                      FvSize;
+ 
+-  CpuBootloaderParams = (TEGRA_CPUBL_PARAMS *)(VOID *)CpuBootloaderAddress;
++  CpuBootloaderParams = (TEGRA_CPUBL_PARAMS *)GetCPUBLBaseAddress ();
+   MemoryBase          = CpuBootloaderParams->CarveoutInfo[CARVEOUT_CPUBL].Base;
+   MemorySize          = CpuBootloaderParams->CarveoutInfo[CARVEOUT_CPUBL].Size;
+   FvHeader            = NULL;
+@@ -505,13 +508,16 @@ T194GetActiveBootChain (
+ 
+ **/
+ EFI_STATUS
+-T194ValidateActiveBootChain (
+-  IN  UINTN  CpuBootloaderAddress
++EFIAPI
++ValidateActiveBootChain (
++  VOID
+   )
+ {
+   EFI_STATUS  Status;
+   UINT32      BootChain;
++  UINTN       CpuBootloaderAddress;
+ 
++  CpuBootloaderAddress = GetCPUBLBaseAddress ();
+   if (T194BootChainIsValid (CpuBootloaderAddress) != TRUE) {
+     // Default case. No need to modify SR register
+     return EFI_SUCCESS;
+@@ -574,12 +580,13 @@ T194GetUpdateBrBct (
+ **/
+ EFI_STATUS
+ EFIAPI
+-T194GetEnabledCoresBitMap (
+-  IN TEGRA_PLATFORM_RESOURCE_INFO  *PlatformResourceInfo
++SocGetEnabledCoresBitMap (
++  IN UINTN                     CpuBootloaderAddress,
++  IN OUT SOC_CORE_BITMAP_INFO  *SocCoreBitmapInfo
+   )
+ {
+-  PlatformResourceInfo->AffinityMpIdrSupported = FALSE;
+-  return NvgGetEnabledCoresBitMap (PlatformResourceInfo->EnabledCoresBitMap);
++  SocCoreBitmapInfo->ThreadsPerCore = 1;
++  return NvgGetEnabledCoresBitMap (SocCoreBitmapInfo->EnabledCoresBitMap);
+ }
+ 
+ /**
+@@ -588,9 +595,10 @@ T194GetEnabledCoresBitMap (
+ **/
+ EFI_STATUS
+ EFIAPI
+-T194GetPlatformResourceInformation (
++SocGetPlatformResourceInformation (
+   IN UINTN                         CpuBootloaderAddress,
+-  IN TEGRA_PLATFORM_RESOURCE_INFO  *PlatformResourceInfo
++  IN TEGRA_PLATFORM_RESOURCE_INFO  *PlatformResourceInfo,
++  IN BOOLEAN                       InMm
+   )
+ {
+   EFI_STATUS          Status;
+@@ -647,7 +655,7 @@ T194GetPlatformResourceInformation (
+ **/
+ EFI_STATUS
+ EFIAPI
+-T194GetRootfsStatusReg (
++GetRootfsStatusReg (
+   OUT UINT32  *RegisterValue
+   )
+ {
+@@ -662,7 +670,7 @@ T194GetRootfsStatusReg (
+ **/
+ EFI_STATUS
+ EFIAPI
+-T194SetRootfsStatusReg (
++SetRootfsStatusReg (
+   IN  UINT32  RegisterValue
+   )
+ {
+@@ -677,7 +685,7 @@ T194SetRootfsStatusReg (
+ **/
+ EFI_STATUS
+ EFIAPI
+-T194SetNextBootChain (
++SetNextBootChain (
+   IN  UINT32  BootChain
+   )
+ {
+@@ -717,7 +725,7 @@ T194SetNextBootChain (
+ **/
+ VOID
+ EFIAPI
+-T194SetNextBootRecovery (
++SetNextBootRecovery (
+   IN  VOID
+   )
+ {
+@@ -731,7 +739,7 @@ T194SetNextBootRecovery (
+ 
+ EFI_STATUS
+ EFIAPI
+-T194UpdatePlatformResourceInformation (
++SocUpdatePlatformResourceInformation (
+   IN  TEGRA_PLATFORM_RESOURCE_INFO  *PlatformResourceInfo
+   )
+ {
+@@ -748,3 +756,22 @@ T194UpdatePlatformResourceInformation (
+ 
+   return EFI_SUCCESS;
+ }
++
++EFI_STATUS
++EFIAPI
++SocSupportsSoftwareCoreDisable (
++  IN UINT32   Socket,
++  OUT UINT32  *TotalCoreCount
++  )
++{
++  return EFI_UNSUPPORTED;
++}
++
++UINT32
++EFIAPI
++SocGetSocketMask (
++  IN UINTN  CpuBootloaderAddress
++  )
++{
++  return 0x1;
++}
+diff --git a/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.h b/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.h
+deleted file mode 100644
+index cc3b4d2a..00000000
+--- a/Silicon/NVIDIA/Library/PlatformResourceLib/T194ResourceConfig.h
++++ /dev/null
+@@ -1,125 +0,0 @@
+-/** @file
+-*
+-*  SPDX-FileCopyrightText: Copyright (c) 2020-2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+-*
+-*  SPDX-License-Identifier: BSD-2-Clause-Patent
+-*
+-**/
+-
+-#ifndef __T194_RESOURCE_CONFIG_H__
+-#define __T194_RESOURCE_CONFIG_H__
+-
+-#include <Library/PlatformResourceLib.h>
+-
+-/**
+-  Retrieve Dram Page Blacklist Info Address
+-
+-**/
+-NVDA_MEMORY_REGION *
+-T194GetDramPageBlacklistInfoAddress (
+-  IN  UINTN  CpuBootloaderAddress
+-  );
+-
+-UINT64
+-T194GetDTBBaseAddress (
+-  IN UINTN  CpuBootloaderAddress
+-  );
+-
+-UINT64
+-T194GetGRBlobBaseAddress (
+-  IN UINTN  CpuBootloaderAddress
+-  );
+-
+-/**
+-  Retrieve Active Boot Chain Information
+-
+-**/
+-EFI_STATUS
+-EFIAPI
+-T194GetActiveBootChain (
+-  IN  UINTN   CpuBootloaderAddress,
+-  OUT UINT32  *BootChain
+-  );
+-
+-/**
+-  Validate Active Boot Chain
+-
+-**/
+-EFI_STATUS
+-EFIAPI
+-T194ValidateActiveBootChain (
+-  IN  UINTN  CpuBootloaderAddress
+-  );
+-
+-/**
+-  Get Platform Resource Information
+-
+-**/
+-EFI_STATUS
+-EFIAPI
+-T194GetPlatformResourceInformation (
+-  IN UINTN                         CpuBootloaderAddress,
+-  IN TEGRA_PLATFORM_RESOURCE_INFO  *PlatformResourceInfo
+-  );
+-
+-/**
+-  Get Rootfs Status Register Value
+-
+-**/
+-EFI_STATUS
+-EFIAPI
+-T194GetRootfsStatusReg (
+-  IN UINT32  *RegisterValue
+-  );
+-
+-/**
+-  Set Rootfs Status Register
+-
+-**/
+-EFI_STATUS
+-EFIAPI
+-T194SetRootfsStatusReg (
+-  IN UINT32  RegisterValue
+-  );
+-
+-/**
+-  Set next boot chain
+-
+-**/
+-EFI_STATUS
+-EFIAPI
+-T194SetNextBootChain (
+-  IN  UINT32  BootChain
+-  );
+-
+-/**
+-  Fills in the EnabledCoresBitMap
+-
+-**/
+-EFI_STATUS
+-EFIAPI
+-T194GetEnabledCoresBitMap (
+-  IN TEGRA_PLATFORM_RESOURCE_INFO  *PlatformResourceInfo
+-  );
+-
+-/**
+-  Set next boot into recovery
+-
+-**/
+-VOID
+-EFIAPI
+-T194SetNextBootRecovery (
+-  IN  VOID
+-  );
+-
+-/**
+-  Update info in Platform Resource Information
+-
+-**/
+-EFI_STATUS
+-EFIAPI
+-T194UpdatePlatformResourceInformation (
+-  IN  TEGRA_PLATFORM_RESOURCE_INFO  *PlatformResourceInfo
+-  );
+-
+-#endif //__T194_RESOURCE_CONFIG_H__

@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 01:14:55 -0500
+Subject: [PATCH] EqosDeviceDxe: match R35 nveqos and apply Xavier DMA policy
+ by SoC
+
+
+diff --git a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+index ee374ba1..e540a56c 100644
+--- a/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
++++ b/Silicon/NVIDIA/Drivers/EqosDeviceDxe/EqosDeviceDxe.c
+@@ -33,6 +33,7 @@
+ 
+ NVIDIA_COMPATIBILITY_MAPPING  gDeviceCompatibilityMap[] = {
+   { "nvidia,eqos",                &gDwEqosNetNonDiscoverableDeviceGuid },
++  { "nvidia,nveqos",              &gDwEqosNetNonDiscoverableDeviceGuid },
+   { "nvidia,nvmgbe",              &gDwMgbeNetNonDiscoverableDeviceGuid },
+   { "nvidia,tegra194-eqos",       &gDwEqosNetT194NonDiscoverableDeviceGuid },
+   { "nvidia,*-eqos",              &gDwEqosNetNonDiscoverableDeviceGuid },
+@@ -196,6 +197,7 @@ DeviceDiscoveryNotify (
+   INT32                        PropertySize;
+   CONST UINT8                  *MacAddress;
+   BOOLEAN                      T26xMgbe;
++  BOOLEAN                      T194Eqos;
+   INT32                        NodeOffset;
+ 
+   switch (Phase) {
+@@ -246,9 +248,9 @@ DeviceDiscoveryNotify (
+ 
+       ZeroMem (Snp, sizeof (SIMPLE_NETWORK_DRIVER));
+ 
+-      // T194 reserves bit 39.
+-      Snp->MaxAddress = CompareGuid (Device->Type, &gDwEqosNetT194NonDiscoverableDeviceGuid) ?
+-                        BIT39 - 1 : BIT41 - 1;
++      // R35 DTs also describe T194 as generic nvidia,nveqos. Bit 39 is reserved.
++      T194Eqos        = (TegraGetChipID () == T194_CHIP_ID);
++      Snp->MaxAddress = T194Eqos ? BIT39 - 1 : BIT41 - 1;
+ 
+       DevicePath = (SIMPLE_NETWORK_DEVICE_PATH *)AllocateCopyPool (sizeof (SIMPLE_NETWORK_DEVICE_PATH), &PathTemplate);
+       if (DevicePath == NULL) {
+@@ -556,7 +558,7 @@ DeviceDiscoveryNotify (
+       hw_poll_for_swr (Snp->MacDriver.osi_core);
+ 
+       // T194 may use RX buffers above 4 GiB. Enable enhanced addressing first.
+-      if (CompareGuid (Device->Type, &gDwEqosNetT194NonDiscoverableDeviceGuid)) {
++      if (T194Eqos) {
+         OsiReturn = osi_hw_core_init (Snp->MacDriver.osi_core);
+         if (OsiReturn < 0) {
+           DEBUG ((DEBUG_ERROR, "Failed to initialize MAC Core: %d\n", OsiReturn));
+@@ -571,7 +573,7 @@ DeviceDiscoveryNotify (
+         DEBUG ((DEBUG_ERROR, "Failed to initialize MAC DMA\n"));
+       } else {
+         Snp->DmaInitialized = TRUE;
+-        if (!CompareGuid (Device->Type, &gDwEqosNetT194NonDiscoverableDeviceGuid)) {
++        if (!T194Eqos) {
+           OsiReturn = osi_hw_core_init (Snp->MacDriver.osi_core);
+           if (OsiReturn < 0) {
+             DEBUG ((DEBUG_ERROR, "Failed to initialize MAC Core: %d\n", OsiReturn));

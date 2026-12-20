@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:12:18 -0500
+Subject: [PATCH] OpteeNvLib: drop unused page list count without changing
+ allocation
+
+
+diff --git a/Silicon/NVIDIA/Library/OpteeNvLib/Optee.c b/Silicon/NVIDIA/Library/OpteeNvLib/Optee.c
+index 9b56f187..bf4cb539 100644
+--- a/Silicon/NVIDIA/Library/OpteeNvLib/Optee.c
++++ b/Silicon/NVIDIA/Library/OpteeNvLib/Optee.c
+@@ -99,7 +99,6 @@ OpteeSetupPageList (
+   UINTN                n = 0;
+   VOID                 *BufBase = UserBuf;
+   OPTEE_SHM_PAGE_LIST  *ShmList, *TmpShmList;
+-  UINTN                NumPgLists = 0;
+ 
+   if (!(UserBuf && IS_ALIGNED ((UINTN)UserBuf, OPTEE_MSG_PAGE_SIZE))) {
+     DEBUG ((DEBUG_ERROR, "UserBuf %p is not valid\n", UserBuf));
+@@ -113,7 +112,6 @@ OpteeSetupPageList (
+       return EFI_INVALID_PARAMETER;
+     }
+   } else {
+-    NumPgLists = (NumPages / MAX_PAGELIST_ENTRIES) + 1;
+     ShmList    =
+       AllocateAlignedRuntimePages (EFI_SIZE_TO_PAGES (NumPages * sizeof (OPTEE_SHM_PAGE_LIST)), OPTEE_MSG_PAGE_SIZE);
+     if (ShmList == NULL) {

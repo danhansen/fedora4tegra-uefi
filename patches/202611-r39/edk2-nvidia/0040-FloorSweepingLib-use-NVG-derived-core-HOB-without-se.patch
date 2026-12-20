@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:17:54 -0500
+Subject: [PATCH] FloorSweepingLib: use NVG-derived core HOB without server
+ PCIe pruning on T194
+
+
+diff --git a/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c b/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c
+index 965bf151..7339de2d 100644
+--- a/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c
++++ b/Silicon/NVIDIA/Library/FloorSweepingLib/FloorSweepingLib.c
+@@ -759,6 +759,10 @@ FloorSweepDtb (
+ 
+   ChipId = TegraGetChipID ();
+ 
++  if (ChipId == T194_CHIP_ID) {
++    return CommonFloorSweepCpus ();
++  }
++
+   if (ChipId == T234_CHIP_ID) {
+     Status = CommonFloorSweepCpus ();
+     if (!EFI_ERROR (Status)) {

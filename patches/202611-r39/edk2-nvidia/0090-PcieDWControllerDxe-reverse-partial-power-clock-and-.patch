@@ -1,0 +1,228 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dan Hansen <1077068+danhansen@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:16:08 -0500
+Subject: [PATCH] PcieDWControllerDxe: reverse partial power, clock and reset
+ setup without PME
+
+
+diff --git a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+index e23becff..1c7128fa 100644
+--- a/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
++++ b/Silicon/NVIDIA/Drivers/PcieDWControllerDxe/PcieControllerDxe.c
+@@ -632,6 +632,12 @@ AssertPgNodes (
+         (UINTN)PgProtocol->PowerGateId[Index],
+         Status
+         ));
++      if (!Assert) {
++        while (Index != 0) {
++          PgProtocol->Assert (PgProtocol, PgProtocol->PowerGateId[--Index]);
++        }
++      }
++
+       return Status;
+     }
+   }
+@@ -885,6 +891,9 @@ InitializeController (
+   UINT32                    Index;
+   UINT32                    Count;
+   NVIDIA_TEGRAP2U_PROTOCOL  *P2U = NULL;
++  UINT32                    ClockIndex;
++  UINT32                    ApbIndex;
++  UINT32                    CoreIndex;
+ 
+   /* Deassert powergate nodes */
+   Status = AssertPgNodes (ControllerHandle, FALSE);
+@@ -904,9 +913,10 @@ InitializeController (
+ 
+   if (Index == Count) {
+     DEBUG ((DEBUG_ERROR, "Failed to enable core_clk\r\n"));
+-    return Status;
++    goto ReleaseGates;
+   }
+ 
++  ClockIndex = Index;
+   /* De-assert reset to CORE_APB */
+   Count = sizeof (CoreAPBResetNames)/sizeof (CoreAPBResetNames[0]);
+   for (Index = 0; Index < Count; Index++) {
+@@ -919,14 +929,16 @@ InitializeController (
+ 
+   if (Index == Count) {
+     DEBUG ((DEBUG_ERROR, "Failed to de-assert Core APB reset\r\n"));
+-    return Status;
++    goto DisableClock;
+   }
+ 
++  ApbIndex = Index;
+   /* Configure P2U */
+   Status = gBS->LocateProtocol (&gNVIDIATegraP2UProtocolGuid, NULL, (VOID **)&P2U);
+   if (EFI_ERROR (Status) || (P2U == NULL)) {
+     DEBUG ((DEBUG_ERROR, "%a: Failed to get gNVIDIATegraP2UProtocolGuid Handle: %r\n", __FUNCTION__, Status));
+-    return EFI_UNSUPPORTED;
++    Status = EFI_UNSUPPORTED;
++    goto ResetApb;
+   }
+ 
+   for (Index = 0; Index < Private->P2UIdCount; Index++) {
+@@ -1041,9 +1053,10 @@ InitializeController (
+ 
+   if (Index == Count) {
+     DEBUG ((DEBUG_ERROR, "Failed to De-assert Core reset\r\n"));
+-    return Status;
++    goto ResetApb;
+   }
+ 
++  CoreIndex = Index;
+   /* Program Core Registers (i.e. DBI) */
+ 
+   Private->PcieCapOffset = dw_pcie_find_capability (
+@@ -1060,7 +1073,7 @@ InitializeController (
+   Status = PrepareHost (Private, ControllerHandle);
+   if (EFI_ERROR (Status)) {
+     DEBUG ((DEBUG_ERROR, "Unable to Prepare Host controller (%r)\r\n", Status));
+-    return Status;
++    goto ResetCore;
+   }
+ 
+   if (!CheckLinkUp (Private)) {
+@@ -1109,7 +1122,7 @@ InitializeController (
+ 
+     if (Index == Count) {
+       DEBUG ((DEBUG_ERROR, "Failed to Assert Core reset\r\n"));
+-      return Status;
++      goto ResetCore;
+     }
+ 
+     /* De-assert reset to CORE */
+@@ -1128,9 +1141,10 @@ InitializeController (
+ 
+     if (Index == Count) {
+       DEBUG ((DEBUG_ERROR, "Failed to De-assert Core reset\r\n"));
+-      return Status;
++      goto ResetApb;
+     }
+ 
++    CoreIndex = Index;
+     offset = dw_pcie_find_ext_capability (Private->DbiBase, PCI_EXT_CAP_ID_DLF);
+     val    = MmioRead32 (Private->DbiBase + offset + PCI_DLF_CAP);
+     val   &= ~PCI_DLF_EXCHANGE_ENABLE;
+@@ -1139,7 +1153,7 @@ InitializeController (
+     Status = PrepareHost (Private, ControllerHandle);
+     if (EFI_ERROR (Status)) {
+       DEBUG ((DEBUG_ERROR, "Unable to Prepare Host controller (%r)\r\n", Status));
+-      return Status;
++      goto ResetCore;
+     }
+ 
+     CheckLinkUp (Private);
+@@ -1147,6 +1161,17 @@ InitializeController (
+ 
+ exit:
+   return EFI_SUCCESS;
++
++  // Do not issue PME or read DBI until initialization has succeeded.
++ResetCore:
++  DeviceDiscoveryConfigReset (ControllerHandle, CoreResetNames[CoreIndex], 1);
++ResetApb:
++  DeviceDiscoveryConfigReset (ControllerHandle, CoreAPBResetNames[ApbIndex], 1);
++DisableClock:
++  DeviceDiscoveryEnableClock (ControllerHandle, CoreClockNames[ClockIndex], 0);
++ReleaseGates:
++  AssertPgNodes (ControllerHandle, TRUE);
++  return Status;
+ }
+ 
+ EFI_STATUS
+@@ -1638,6 +1663,45 @@ OnExitBootServices (
+   }
+ }
+ 
++// Only for unpublished bridges. PME teardown requires a fully initialized
++// controller; a failed InitializeController has unwound its own stages.
++STATIC
++VOID
++ReleaseFailedBridge (
++  IN PCI_ROOT_BRIDGE          *RootBridge OPTIONAL,
++  IN PCIE_CONTROLLER_PRIVATE  *Private OPTIONAL,
++  IN BOOLEAN                  ControllerReady,
++  IN BOOLEAN                  BpmpEnabled
++  )
++{
++  if (Private != NULL) {
++    // The exit callback owns a reference to Private until unregistered.
++    if (Private->ExitBootServicesEvent != NULL) {
++      gBS->CloseEvent (Private->ExitBootServicesEvent);
++    }
++
++    if (ControllerReady) {
++      UninitializeController (Private);
++    } else if (BpmpEnabled) {
++      BpmpProcessSetCtrlState (Private->BpmpIpcProtocol, Private->BpmpPhandle, Private->CtrlId, 0);
++    }
++
++    if (Private->P2UId != NULL) {
++      FreePool (Private->P2UId);
++    }
++
++    FreePool (Private);
++  }
++
++  if (RootBridge != NULL) {
++    if (RootBridge->DevicePath != NULL) {
++      FreePool (RootBridge->DevicePath);
++    }
++
++    FreePool (RootBridge);
++  }
++}
++
+ /**
+   Callback that will be invoked at various phases of the driver initialization
+ 
+@@ -1684,6 +1748,7 @@ DeviceDiscoveryNotify (
+   UINT32                                       NumberOfRanges;
+   NVIDIA_DEVICE_TREE_RANGES_DATA               *RangesArray = NULL;
+   BOOLEAN                                      ControllerReady = FALSE;
++  BOOLEAN                                      BpmpEnabled     = FALSE;
+   UINT32                                       RangeIndex;
+ 
+   Status    = EFI_SUCCESS;
+@@ -2170,6 +2235,7 @@ DeviceDiscoveryNotify (
+             goto ErrorExit;
+           }
+ 
++          BpmpEnabled = TRUE;
+           DEBUG ((DEBUG_INFO, "Enabled Controller-%u through BPMP-FW\n", Private->CtrlId));
+         }
+       }
+@@ -2401,30 +2467,7 @@ ErrorExit:
+       }
+ 
+       if (EFI_ERROR (Status)) {
+-        if (Private != NULL) {
+-          // The exit callback owns a reference to Private until unregistered.
+-          if (Private->ExitBootServicesEvent != NULL) {
+-            gBS->CloseEvent (Private->ExitBootServicesEvent);
+-          }
+-
+-          if (ControllerReady) {
+-            UninitializeController (Private);
+-          }
+-
+-          if (Private->P2UId != NULL) {
+-            FreePool (Private->P2UId);
+-          }
+-
+-          FreePool (Private);
+-        }
+-
+-        if (RootBridge != NULL) {
+-          if (RootBridge->DevicePath != NULL) {
+-            FreePool (RootBridge->DevicePath);
+-          }
+-
+-          FreePool (RootBridge);
+-        }
++        ReleaseFailedBridge (RootBridge, Private, ControllerReady, BpmpEnabled);
+       }
+ 
+       break;
